@@ -19,6 +19,7 @@
                     <th aria-sort="none"><button type="button" class="machine-sort-button">NUMER SERYJNY <span aria-hidden="true">↕</span></button></th>
                     <th aria-sort="none"><button type="button" class="machine-sort-button">RODZAJ <span aria-hidden="true">↕</span></button></th>
                     <th aria-sort="none"><button type="button" class="machine-sort-button">POWIĄZANE WPISY <span aria-hidden="true">↕</span></button></th>
+                    <th aria-sort="none"><button type="button" class="machine-sort-button">STATYSTYKI <span aria-hidden="true">↕</span></button></th>
                 </tr>
             </thead>
             <tbody>
@@ -38,15 +39,17 @@
                     data-protection-a="{{ machine.protection_a or '' }}"
                     data-seller-data="{{ machine.seller_data or '' }}"
                     data-notes="{{ machine.notes or '' }}"
-                    data-record-count="{{ machine.record_count }}">
+                    data-record-count="{{ machine.record_count }}"
+                    data-include-in-stats="{{ 1 if machine.include_in_stats else 0 }}">
                     <td>{{ machine.name }}</td>
                     <td>{{ machine.machine_type }}</td>
                     <td>{{ machine.serial_number }}</td>
                     <td>{{ machine.machine_category or '—' }}</td>
                     <td>{{ machine.record_count }}</td>
+                    <td>{% if machine.include_in_stats %}<span class="machine-stats-badge is-on">Tak</span>{% else %}<span class="machine-stats-badge is-off">Nie</span>{% endif %}</td>
                 </tr>
                 {% else %}
-                <tr class="empty-row"><td colspan="5">Brak maszyn w bazie.</td></tr>
+                <tr class="empty-row"><td colspan="6">Brak maszyn w bazie.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -100,6 +103,14 @@
                 <div class="field">
                     <label for="machine-category">Rodzaj maszyny</label>
                     <input id="machine-category" name="machine_category">
+                </div>
+                <div class="field">
+                    <label for="machine-include-in-stats">Uwzględniaj w statystykach</label>
+                    <select id="machine-include-in-stats" name="include_in_stats">
+                        <option value="1">Tak</option>
+                        <option value="0">Nie</option>
+                    </select>
+                    <small class="machine-field-hint">„Nie” wyłącza maszynę z panelu Statystyki, np. dla obiektów niewpływających na zdolności produkcyjne (budynek).</small>
                 </div>
                 <div class="field">
                     <label for="machine-commissioning-date">Data uruchomienia</label>
@@ -224,6 +235,7 @@ function machineDetails(row) {
         ['Zabezpieczenie [A]', data.protectionA],
         ['Dane sprzedawcy', data.sellerData],
         ['Uwagi', data.notes],
+        ['Uwzględniana w statystykach', data.includeInStats === '0' ? 'Nie' : 'Tak'],
         ['Powiązane wpisy', data.recordCount],
     ];
     return items.map(([label, value]) => `
@@ -373,6 +385,7 @@ function openMachineModal(row, editing = false) {
             'machine-protection': row.dataset.protectionA,
             'machine-seller': row.dataset.sellerData,
             'machine-notes': row.dataset.notes,
+            'machine-include-in-stats': row.dataset.includeInStats,
         };
         Object.entries(values).forEach(([id, value]) => {
             const field = document.getElementById(id);

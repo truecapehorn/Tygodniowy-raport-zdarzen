@@ -2405,7 +2405,7 @@ class RepairReportAppTests(unittest.TestCase):
         page_html = page.get_data(as_text=True)
         self.assertIn("Dodaj maszynę", page_html)
         self.assertIn('name="machine_category"', page_html)
-        self.assertEqual(page_html.count('class="machine-sort-button"'), 5)
+        self.assertEqual(page_html.count('class="machine-sort-button"'), 6)
         for heading in (
             "NAZWA / FIRMA",
             "TYP / MODEL",

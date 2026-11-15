@@ -185,6 +185,14 @@ strony, więc widok można dodać do zakładek. Wskaźniki są porównywane z
 poprzednim okresem o tej samej długości (z wyjątkiem okresu „cały okres”);
 zielony kolor oznacza poprawę, czerwony pogorszenie.
 
+**Maszyny pomijane w statystykach.** Obiekty, które nie wpływają na zdolności
+produkcyjne (na przykład budynek), można wyłączyć ze statystyk w panelu maszyn:
+pole **Uwzględniaj w statystykach** w formularzu maszyny (domyślnie *Tak*). Wyłączona
+maszyna jest pomijana we wszystkich wskaźnikach, wykresach, tabeli maszyn i liście
+zaległych zdarzeń, a nad wskaźnikami wyświetla się lista pominiętych maszyn.
+Ustawienie dotyczy wyłącznie strony Statystyki: rejestr, filtrowanie, planowanie
+i kafelki strony głównej nadal uwzględniają wszystkie maszyny.
+
 | Wskaźnik | Jak jest liczony |
 | --- | --- |
 | Awarie | liczba rekordów o rodzaju zdarzenia **Awaria** |
@@ -255,13 +263,17 @@ rekordów może otworzyć pozycję **Maszyny** w menu albo adres `/admin/machine
 Administrator może dodawać, edytować i usuwać maszyny; pozostali uprawnieni
 użytkownicy mają dostęp tylko do odczytu.
 
-Lista pokazuje nazwę firmy, model, numer seryjny, rodzaj maszyny i liczbę
-powiązanych wpisów. Nagłówki kolumn pozwalają sortować listę. Szczegóły maszyny
+Lista pokazuje nazwę firmy, model, numer seryjny, rodzaj maszyny, liczbę
+powiązanych wpisów oraz informację, czy maszyna jest uwzględniana w statystykach
+(kolumna **Statystyki**). Nagłówki kolumn pozwalają sortować listę. Szczegóły maszyny
 obejmują też datę uruchomienia, długość i wyliczoną datę końca gwarancji, moc
 i jej jednostkę, zabezpieczenie, dane sprzedawcy oraz uwagi.
 
 Administrator może edytować dane maszyny; zmiany danych identyfikacyjnych
-dotyczą wszystkich przypisanych do niej wpisów. Numer seryjny musi być unikalny;
+dotyczą wszystkich przypisanych do niej wpisów. Pole **Uwzględniaj w statystykach**
+wyłącza maszynę z panelu Statystyki (nie usuwa żadnych wpisów i można je w każdej
+chwili przywrócić). Istniejące bazy są aktualizowane automatycznie, a wszystkie
+dotychczasowe maszyny pozostają uwzględniane. Numer seryjny musi być unikalny;
 zapis nie powiedzie się, jeśli jest już używany przez inną maszynę.
 
 Usunięcie maszyny usuwa również wszystkie jej wpisy i załączone pliki. Przed

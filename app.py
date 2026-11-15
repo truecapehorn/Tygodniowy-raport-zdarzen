@@ -308,6 +308,7 @@ CREATE TABLE IF NOT EXISTS machines (
     protection_a TEXT,
     seller_data TEXT,
     notes TEXT,
+    include_in_stats INTEGER NOT NULL DEFAULT 1,
     UNIQUE(name, machine_type, serial_number)
 );
 
@@ -553,6 +554,9 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
     serial_number = str(form.get("serial_number", "")).strip()
     if not all((name, machine_type, serial_number)):
         raise ValueError("Nazwa, typ i numer seryjny są wymagane.")
+    include_in_stats_text = str(form.get("include_in_stats", "")).strip()
+    if include_in_stats_text not in {"", "0", "1"}:
+        raise ValueError("Pole „Uwzględniaj w statystykach” ma nieprawidłową wartość.")
 
     machine_data = {
         "name": name,
@@ -570,6 +574,8 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
         "protection_a": _machine_optional_text(form.get("protection_a")),
         "seller_data": _machine_optional_text(form.get("seller_data")),
         "notes": _machine_optional_text(form.get("notes")),
+        # None = pole nie zostało przesłane (zachowaj dotychczasową wartość / domyślnie TAK).
+        "include_in_stats": int(include_in_stats_text) if include_in_stats_text else None,
     }
     machine_data["warranty_end_date"] = calculate_warranty_end_date(
         machine_data["commissioning_date"], machine_data["warranty_period_months"]
@@ -1431,8 +1437,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 INSERT INTO machines(
                     name, machine_type, serial_number, machine_category, commissioning_date,
                     warranty_period_months, warranty_end_date, power, power_unit,
-                    protection_a, seller_data, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    protection_a, seller_data, notes, include_in_stats
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     machine["name"],
@@ -1447,6 +1453,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["protection_a"],
                     machine["seller_data"],
                     machine["notes"],
+                    1 if machine["include_in_stats"] is None else machine["include_in_stats"],
                 ),
             )
             db.commit()
@@ -1482,7 +1489,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 UPDATE machines
                 SET name = ?, machine_type = ?, serial_number = ?, machine_category = ?,
                     commissioning_date = ?, warranty_period_months = ?, warranty_end_date = ?,
-                    power = ?, power_unit = ?, protection_a = ?, seller_data = ?, notes = ?
+                    power = ?, power_unit = ?, protection_a = ?, seller_data = ?, notes = ?,
+                    include_in_stats = COALESCE(?, include_in_stats)
                 WHERE id = ?
                 """,
                 (
@@ -1498,6 +1506,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["protection_a"],
                     machine["seller_data"],
                     machine["notes"],
+                    machine["include_in_stats"],
                     machine_id,
                 ),
             )
@@ -2098,6 +2107,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             machine_id = int(request.args.get("machine_id", ""))
         except ValueError:
             machine_id = None
+        if machine_id is not None and not get_db().execute(
+            "SELECT 1 FROM machines WHERE id = ? AND include_in_stats = 1", (machine_id,)
+        ).fetchone():
+            machine_id = None
         return {
             "preset": request.args.get("preset") or None,
             "date_from": request.args.get("from") or None,
@@ -2112,13 +2125,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash("Brak uprawnień do przeglądania statystyk.", "error")
             return redirect(url_for("index"))
         options = stats_request_options()
-        machines = get_db().execute(
-            "SELECT id, name, machine_type, serial_number FROM machines "
+        all_machines = get_db().execute(
+            "SELECT id, name, machine_type, serial_number, include_in_stats FROM machines "
             "ORDER BY name COLLATE NOCASE, machine_type COLLATE NOCASE, serial_number COLLATE NOCASE"
         ).fetchall()
         return render_template(
             "stats.html",
-            machines=machines,
+            machines=[machine for machine in all_machines if machine["include_in_stats"]],
+            excluded_machines=[machine for machine in all_machines if not machine["include_in_stats"]],
             options=options,
             presets=STATS_PRESET_CHOICES,
             selected_preset=options["preset"] if options["preset"] in PRESETS else DEFAULT_PRESET,
@@ -3296,6 +3310,7 @@ def init_db() -> None:
         ("protection_a", "TEXT"),
         ("seller_data", "TEXT"),
         ("notes", "TEXT"),
+        ("include_in_stats", "INTEGER NOT NULL DEFAULT 1"),
     ):
         if column not in machine_columns:
             db.execute(f"ALTER TABLE machines ADD COLUMN {column} {column_type}")
@@ -4025,6 +4040,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                r.material_cost, r.spare_parts_cost, r.service_cost, r.total_cost,
                m.name AS machine_name, m.machine_type, m.serial_number
         FROM repair_records r JOIN machines m ON m.id = r.machine_id
+        WHERE m.include_in_stats = 1
         """
     ):
         item = dict(row)
@@ -4037,6 +4053,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         SELECT se.id, se.machine_id, se.event_type, se.description, se.planned_at, se.status,
                m.name AS machine_name, m.machine_type, m.serial_number
         FROM scheduled_events se JOIN machines m ON m.id = se.machine_id
+        WHERE m.include_in_stats = 1
         """
     ):
         item = dict(row)

@@ -1409,3 +1409,16 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 @media (max-width: 560px) {
     .stats-kpis { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ───────── Maszyny: uwzględnianie w statystykach ───────── */
+.machine-stats-badge {
+    display: inline-block;
+    padding: .1rem .55rem;
+    border-radius: 999px;
+    font-size: .72rem;
+    font-weight: 700;
+}
+.machine-stats-badge.is-on { background: var(--green-dim, #e3f4ea); color: var(--green); }
+.machine-stats-badge.is-off { background: var(--border); color: var(--muted); }
+.machine-field-hint { display: block; margin-top: .25rem; font-size: .72rem; color: var(--muted); }
+.stats-excluded { margin: 0 0 .5rem; font-size: .8rem; color: var(--muted); }

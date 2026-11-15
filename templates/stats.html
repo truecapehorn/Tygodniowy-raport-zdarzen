@@ -49,6 +49,14 @@
         <noscript><button class="btn btn-primary btn-sm" type="submit">Pokaż</button></noscript>
     </form>
 
+    {% if excluded_machines %}
+    <p class="stats-excluded" id="stats-excluded">
+        Pominięte w statystykach ({{ excluded_machines|length }}):
+        {% for machine in excluded_machines %}{{ machine.name }}{% if machine.machine_type and machine.machine_type != '-' %} · {{ machine.machine_type }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.
+        {% if session.get('role') == 'admin' %}<a class="stats-link" href="{{ url_for('admin_machines') }}">Zmień w panelu maszyn</a>{% endif %}
+    </p>
+    {% endif %}
+
     <p class="stats-period" id="stats-period" aria-live="polite"></p>
 
     <section class="stats-kpis" id="stats-kpis" aria-label="Wskaźniki" aria-live="polite">
