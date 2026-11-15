@@ -14,6 +14,7 @@ Przeglądarkowa aplikacja Flask do prowadzenia tygodniowego raportu napraw dla d
     - [Filtrowanie i eksport](#filtrowanie-i-eksport)
     - [Nowy rekord](#nowy-rekord)
     - [Planowanie zdarzeń](#planowanie-zdarzeń)
+    - [Statystyki](#statystyki)
     - [Import / Export](#import--export)
     - [Logowanie i zmiana hasła](#logowanie-i-zmiana-hasła)
     - [Panel maszyn](#panel-maszyn)
@@ -82,6 +83,7 @@ Pełna dokumentacja: [CONFIG.md](CONFIG.md), [CONFIG_EXAMPLES.md](CONFIG_EXAMPLE
 - automatyczne wyliczanie roku, tygodnia, pozycji w tygodniu, czasu wykluczenia z produkcji i kosztu łącznego,
 - filtrowanie rekordów po maszynie, rodzaju zdarzenia, zakresie dat i słowach z opisu,
 - podgląd poprzednich wpisów dla wybranej maszyny,
+- panel **Statystyki** ze wskaźnikami utrzymania ruchu (liczba awarii, przestoje, MTTR, MTBF, koszty, realizacja planu) i wykresami: trend, Pareto strat według maszyn, koszty oraz rodzaje zdarzeń,
 - import danych z plików `.xls` i `.xlsx`,
 - eksport przefiltrowanych danych lub całej bazy do `.xlsx`,
 - logowanie użytkowników i administratorów,
@@ -91,16 +93,20 @@ Pełna dokumentacja: [CONFIG.md](CONFIG.md), [CONFIG_EXAMPLES.md](CONFIG_EXAMPLE
 
 ## Przykładowy wygląd aplikacji
 
-Poniższe zrzuty ekranu pokazują przykładowy widok rejestru oraz filtrowanie
-rekordów. Zawierają wyłącznie fikcyjne dane demonstracyjne.
+Poniższe zrzuty ekranu pokazują kolejne strony aplikacji w jasnym motywie
+(przełącznik trybu jasnego i ciemnego znajduje się w menu). Zawierają wyłącznie
+fikcyjne dane demonstracyjne.
 
 ### Strona główna
 
 ![Strona główna aplikacji z listą ostatnich rekordów](docs/screenshots/strona-glowna.png)
 
 Strona główna (`/`) pokazuje rejestr ostatnich zdarzeń: datę, maszynę, rodzaj
-zdarzenia, opis, przyczynę, sposób naprawy i informację o załącznikach. Można
-zmienić liczbę wyświetlanych wpisów lub pokazać wszystkie. Kliknięcie wiersza
+zdarzenia, opis, przyczynę, sposób naprawy i informację o załącznikach. Nad listą
+znajdują się kafelki podsumowujące bieżący miesiąc (liczba awarii, przestoje,
+koszty i zdarzenia bez daty naprawy). Listę można zawęzić do okresu (tydzień,
+miesiąc, rok, 2 lata albo wszystkie rekordy) i grupować dziennie lub
+tygodniowo. Kliknięcie wiersza
 otwiera szczegóły rekordu; zależnie od uprawnień można go edytować lub usunąć,
 a także pobrać jego raport PDF i załączniki.
 
@@ -128,7 +134,7 @@ czas przestoju i koszt łączny są wyliczane automatycznie.
 
 ### Planowanie zdarzeń
 
-![Dodawanie zdarzeń utrzymania ruchu](docs/screenshots/planowanie.PNG)
+![Kalendarz i harmonogram planowania zdarzeń](docs/screenshots/planowanie.PNG)
 
 Strona **Planowanie** (`/scheduled` / `/planowanie`) pokazuje liczbę zdarzeń
 zaplanowanych i zrealizowanych oraz oddzielne listy harmonogramu i historii
@@ -162,6 +168,59 @@ miesięcznym i rocznym domyślną godziną jest 08:00.
 Na stronie głównej aplikacja wyświetla alerty o zdarzeniach, które osiągnęły
 termin wykonania, dopóki nie zostaną oznaczone jako wykonane lub przeniesione na
 inną datę.
+
+### Statystyki
+
+![Panel statystyk: wskaźniki, wykresy i tabela maszyn](docs/screenshots/statystyki.png)
+
+Strona **Statystyki** (`/statystyki`) podsumowuje rejestr w postaci wskaźników i
+wykresów. Jest dostępna dla każdego użytkownika z uprawnieniem do przeglądania
+rekordów. Dane pobiera z punktu `/api/stats`, a obliczenia wykonuje moduł
+`stats.py`.
+
+**Filtry.** Okres: ostatnie 4, 12, 26 lub 52 tygodnie, od początku roku, cały
+okres albo własny zakres dat. Grupowanie wykresów: automatyczne, tygodnie lub
+miesiące. Można też wybrać jedną maszynę. Ustawienia są zapisane w adresie
+strony, więc widok można dodać do zakładek. Wskaźniki są porównywane z
+poprzednim okresem o tej samej długości (z wyjątkiem okresu „cały okres”);
+zielony kolor oznacza poprawę, czerwony pogorszenie.
+
+| Wskaźnik | Jak jest liczony |
+| --- | --- |
+| Awarie | liczba rekordów o rodzaju zdarzenia **Awaria** |
+| Przestoje awaryjne | suma czasu wykluczenia z produkcji tych awarii (w godzinach); awaria bez daty naprawy liczy się jako 0 h |
+| MTTR | średni czas naprawy: przestój podzielony przez liczbę awarii z datą naprawy |
+| MTBF | średni czas od końca jednej awarii do początku następnej tej samej maszyny; liczony w czasie kalendarzowym (z przerwami w pracy maszyny), więc jest górnym oszacowaniem |
+| Koszty łącznie, koszt jednej awarii | suma kosztów netto wszystkich zdarzeń; koszt awarii podzielony przez ich liczbę |
+| Udział awarii w zdarzeniach | awarie podzielone przez wszystkie zdarzenia w okresie |
+| Realizacja planu | zdarzenia planowane wykonane podzielone przez sumę wykonanych i zaległych, o terminie w wybranym okresie; kategoria **Własne** jest pomijana |
+
+Przy MTTR, MTBF i realizacji planu wyświetlana jest liczba próbek `n`. Wartości
+policzone z mniej niż trzech próbek są oznaczone jako mała próba.
+
+**Wykresy.**
+
+- *Awarie i przestoje w czasie* – słupki: liczba awarii, linia: godziny
+  przestoju w kolejnych tygodniach lub miesiącach.
+- *Pareto – maszyny o największych stratach* – słupki pokazują przestój maszyny
+  w godzinach (tylko awarie, maksymalnie 10 maszyn), a linia udział narastający
+  w całkowitym przestoju wszystkich maszyn. Jeśli w okresie nie zapisano
+  żadnych przestojów, ranking powstaje według liczby awarii.
+- *Koszty w czasie* – podział na robociznę (koszt netto pomniejszony o pozostałe
+  składniki), materiał, części zamienne i serwis.
+- *Rodzaje zdarzeń* – liczba zdarzeń każdego rodzaju; pozwala ocenić proporcję
+  pracy planowej do awaryjnej.
+
+Kliknięcie słupka na wykresie trendu lub Pareto otwiera stronę **Filtrowanie**
+z awariami z danego okresu lub maszyny. Poniżej wykresów znajduje się sortowalna
+tabela maszyn (liczba awarii, przestój, MTTR, MTBF, koszt, ostatnia awaria) oraz
+lista najstarszych zaległych zdarzeń planowanych, niezależna od wybranego okresu.
+
+Wykresy rysuje biblioteka Chart.js 4.5.0 dołączona lokalnie
+(`static/js/vendor/chart.umd.js`, licencja MIT), więc aplikacja nie wymaga
+dostępu do internetu. Kolory pochodzą z motywu, dlatego wykresy dopasowują się do
+trybu jasnego i ciemnego. Logika po stronie przeglądarki znajduje się w
+`static/js/stats.js`, a testy obliczeń w `tests/test_stats.py`.
 
 ### Import / Export
 
