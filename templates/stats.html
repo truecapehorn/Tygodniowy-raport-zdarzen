@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Statystyki – Tygodniowy raport zdarzeń DUR{% endblock %}
+{% block content %}
+<div id="stats-root"
+     data-api-url="{{ url_for('stats_api') }}"
+     data-filter-url="{{ url_for('filter_page') }}"
+     data-planning-url="{{ url_for('scheduled_events') }}">
+
+    <div class="page-title">Statystyki <small>Wskaźniki utrzymania ruchu: awarie, przestoje, koszty i realizacja planu</small></div>
+
+    <form class="card stats-filters" id="stats-filters" method="get" action="{{ url_for('stats_page') }}">
+        <div class="stats-filter">
+            <label for="stats-preset">Okres</label>
+            <select id="stats-preset" name="preset">
+                {% for value, label in presets %}
+                <option value="{{ value }}" {% if value == selected_preset %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="stats-filter" id="stats-custom-range" {% if selected_preset != 'custom' %}hidden{% endif %}>
+            <label for="stats-from">Od</label>
+            <input type="date" id="stats-from" name="from" value="{{ options.date_from or '' }}">
+            <label for="stats-to">Do</label>
+            <input type="date" id="stats-to" name="to" value="{{ options.date_to or '' }}">
+        </div>
+        <div class="stats-filter">
+            <label for="stats-group">Grupowanie</label>
+            <select id="stats-group" name="group">
+                <option value="" {% if not options.grouping %}selected{% endif %}>Automatyczne</option>
+                <option value="week" {% if options.grouping == 'week' %}selected{% endif %}>Tygodnie</option>
+                <option value="month" {% if options.grouping == 'month' %}selected{% endif %}>Miesiące</option>
+            </select>
+        </div>
+        <div class="stats-filter">
+            <label for="stats-machine">Maszyna</label>
+            <select id="stats-machine" name="machine_id">
+                <option value="">Wszystkie maszyny</option>
+                {% for machine in machines %}
+                <option value="{{ machine.id }}"
+                        data-name="{{ machine.name }}"
+                        data-type="{{ machine.machine_type }}"
+                        data-serial="{{ machine.serial_number }}"
+                        {% if options.machine_id == machine.id %}selected{% endif %}>
+                    {{ machine.name }}{% if machine.machine_type and machine.machine_type != '-' %} · {{ machine.machine_type }}{% endif %}{% if machine.serial_number and machine.serial_number != '-' %} · {{ machine.serial_number }}{% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <noscript><button class="btn btn-primary btn-sm" type="submit">Pokaż</button></noscript>
+    </form>
+
+    <p class="stats-period" id="stats-period" aria-live="polite"></p>
+
+    <section class="stats-kpis" id="stats-kpis" aria-label="Wskaźniki" aria-live="polite">
+        <div class="stats-message">Ładowanie statystyk…</div>
+    </section>
+
+    <div id="stats-content" hidden>
+        <div class="stats-grid">
+            <section class="card stats-card">
+                <div class="card-title">Awarie i przestoje w czasie</div>
+                <div class="stats-chart"><canvas id="chart-trend" role="img" aria-label="Wykres liczby awarii i godzin przestojów w kolejnych okresach"></canvas></div>
+                <p class="stats-hint">Kliknij słupek, aby zobaczyć awarie z danego okresu.</p>
+            </section>
+            <section class="card stats-card">
+                <div class="card-title">Pareto – maszyny o największych stratach</div>
+                <div class="stats-chart"><canvas id="chart-pareto" role="img" aria-label="Wykres Pareto: maszyny uporządkowane od największych strat"></canvas></div>
+                <p class="stats-hint" id="stats-pareto-hint">Kliknij słupek, aby zobaczyć awarie maszyny.</p>
+            </section>
+            <section class="card stats-card">
+                <div class="card-title">Koszty w czasie</div>
+                <div class="stats-chart"><canvas id="chart-costs" role="img" aria-label="Wykres kosztów w kolejnych okresach z podziałem na robociznę, materiał, części i serwis"></canvas></div>
+                <p class="stats-hint">Robocizna to różnica między kosztem netto a pozostałymi składnikami.</p>
+            </section>
+            <section class="card stats-card">
+                <div class="card-title">Rodzaje zdarzeń</div>
+                <div class="stats-chart"><canvas id="chart-types" role="img" aria-label="Wykres liczby zdarzeń według rodzaju w kolejnych okresach"></canvas></div>
+                <p class="stats-hint">Im mniej awarii względem przeglądów, tym bardziej planowa praca utrzymania ruchu.</p>
+            </section>
+        </div>
+
+        <section class="card">
+            <div class="card-title">Maszyny w wybranym okresie</div>
+            <div class="table-wrap">
+                <table class="stats-table" id="stats-machines">
+                    <thead><tr id="stats-machines-head"></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div class="stats-table-footer">
+                <button type="button" class="btn btn-outline btn-sm" id="stats-machines-toggle" hidden></button>
+                <span class="stats-hint" id="stats-mtbf-note"></span>
+            </div>
+        </section>
+
+        <section class="card" id="stats-overdue-card" hidden>
+            <div class="card-title">Zaległe zdarzenia planowane</div>
+            <div class="table-wrap">
+                <table class="stats-table" id="stats-overdue">
+                    <thead>
+                        <tr><th>Maszyna</th><th>Rodzaj</th><th>Termin</th><th>Zaległość</th><th>Opis</th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <p class="stats-hint" id="stats-overdue-note"></p>
+        </section>
+    </div>
+
+    <div class="stats-message" id="stats-empty" hidden>W wybranym okresie nie ma żadnych zdarzeń. Zmień okres lub maszynę.</div>
+</div>
+
+<script src="{{ url_for('static', filename='js/vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/stats.js') }}"></script>
+{% endblock %}

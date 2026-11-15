@@ -57,6 +57,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from stats import DEFAULT_PRESET, PRESETS, compute_stats
+
 UTC = timezone.utc
 
 
@@ -2090,6 +2092,47 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"status": "deleted"})
         return jsonify({"error": "Nieobsługiwane żądanie."}), 405
 
+    def stats_request_options() -> dict[str, Any]:
+        """Query-string parameters shared by the statistics page and its JSON endpoint."""
+        try:
+            machine_id = int(request.args.get("machine_id", ""))
+        except ValueError:
+            machine_id = None
+        return {
+            "preset": request.args.get("preset") or None,
+            "date_from": request.args.get("from") or None,
+            "date_to": request.args.get("to") or None,
+            "grouping": request.args.get("group") or None,
+            "machine_id": machine_id,
+        }
+
+    @app.route("/statystyki")
+    def stats_page():
+        if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
+            flash("Brak uprawnień do przeglądania statystyk.", "error")
+            return redirect(url_for("index"))
+        options = stats_request_options()
+        machines = get_db().execute(
+            "SELECT id, name, machine_type, serial_number FROM machines "
+            "ORDER BY name COLLATE NOCASE, machine_type COLLATE NOCASE, serial_number COLLATE NOCASE"
+        ).fetchall()
+        return render_template(
+            "stats.html",
+            machines=machines,
+            options=options,
+            presets=STATS_PRESET_CHOICES,
+            selected_preset=options["preset"] if options["preset"] in PRESETS else DEFAULT_PRESET,
+        )
+
+    @app.route("/api/stats")
+    def stats_api():
+        if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
+            return jsonify({"error": "Brak uprawnień do przeglądania statystyk."}), 403
+        records, scheduled = load_stats_inputs()
+        timezone_name = app.config.get("TIMEZONE", "Europe/Warsaw")
+        now = datetime.now(ZoneInfo(timezone_name)).replace(tzinfo=None)
+        return jsonify(compute_stats(records, scheduled, now=now, **stats_request_options()))
+
     @app.route("/records-calendar")
     def records_calendar():
         if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
@@ -3959,6 +4002,47 @@ def delete_scheduled_event(event_id: int) -> None:
         target_type="scheduled_event",
         target_id=event_id,
     )
+
+
+STATS_PRESET_CHOICES = (
+    ("4w", "Ostatnie 4 tygodnie"),
+    ("12w", "Ostatnie 12 tygodni"),
+    ("26w", "Ostatnie 26 tygodni"),
+    ("52w", "Ostatnie 52 tygodnie"),
+    ("ytd", "Od początku roku"),
+    ("all", "Cały okres"),
+    ("custom", "Własny zakres"),
+)
+
+
+def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read records and planned events as plain dicts with parsed dates for the statistics panel."""
+    db = get_db()
+    records = []
+    for row in db.execute(
+        """
+        SELECT r.id, r.machine_id, r.event_type, r.occurrence_at, r.repaired_at, r.downtime_hours,
+               r.material_cost, r.spare_parts_cost, r.service_cost, r.total_cost,
+               m.name AS machine_name, m.machine_type, m.serial_number
+        FROM repair_records r JOIN machines m ON m.id = r.machine_id
+        """
+    ):
+        item = dict(row)
+        item["occurrence_at"] = parse_datetime(row["occurrence_at"])
+        item["repaired_at"] = parse_datetime(row["repaired_at"])
+        records.append(item)
+    scheduled = []
+    for row in db.execute(
+        """
+        SELECT se.id, se.machine_id, se.event_type, se.description, se.planned_at, se.status,
+               m.name AS machine_name, m.machine_type, m.serial_number
+        FROM scheduled_events se JOIN machines m ON m.id = se.machine_id
+        """
+    ):
+        item = dict(row)
+        item["planned_at"] = parse_datetime(row["planned_at"])
+        scheduled.append(item)
+    return records, scheduled
 
 
 def query_records_latest(
