@@ -2344,14 +2344,68 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             except ValueError as exc:
                 flash(str(exc), "error")
 
-        raw_limit = request.args.get("limit", "20")
-        if raw_limit == "all":
-            limit = "all"
-        else:
+        period = request.args.get("period", "month")
+        if period not in {"week", "month", "year", "two_years", "all"}:
+            period = "month"
+        # Keep links created by the previous numeric limit selector usable.
+        raw_limit = request.args.get("limit")
+        legacy_limit = None
+        if "period" not in request.args and raw_limit == "all":
+            period = "all"
+        elif "period" not in request.args and raw_limit:
             try:
-                limit = max(1, min(int(raw_limit or 20), 500))
+                legacy_limit = max(1, min(int(raw_limit), 500))
             except (ValueError, TypeError):
-                limit = 20
+                legacy_limit = None
+        grouping = request.args.get("group", "week")
+        if grouping not in {"day", "week"}:
+            grouping = "week"
+        now = datetime.now()
+        today = now.date()
+        range_start = None
+        range_end = None
+
+        def months_ago(months: int) -> datetime:
+            month_index = now.year * 12 + now.month - 1 - months
+            year, month_index = divmod(month_index, 12)
+            month = month_index + 1
+            day = min(now.day, calendar.monthrange(year, month)[1])
+            return now.replace(year=year, month=month, day=day)
+
+        if period == "week":
+            range_start = now - timedelta(days=7)
+        elif period == "month":
+            range_start = months_ago(1)
+        elif period == "year":
+            range_start = months_ago(12)
+        elif period == "two_years":
+            range_start = months_ago(24)
+        if period != "all":
+            range_end = today + timedelta(days=1)
+
+        latest_records = query_records_latest(
+            legacy_limit,
+            range_start.isoformat(sep=" ", timespec="minutes") if range_start else None,
+            range_end.isoformat() if range_end else None,
+        )
+        latest_record_groups: list[dict[str, Any]] = []
+        for record in latest_records:
+            occurrence_at = parse_datetime(record["occurrence_at"])
+            if occurrence_at is None:
+                continue
+            if grouping == "day":
+                group_key = occurrence_at.date().isoformat()
+                weekday_names = (
+                    "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela",
+                )
+                group_label = f"{weekday_names[occurrence_at.weekday()]}, {occurrence_at:%d-%m-%Y}"
+            else:
+                iso_year, iso_week, _ = occurrence_at.isocalendar()
+                group_key = f"{iso_year:04d}-W{iso_week:02d}"
+                group_label = f"Tydzień {iso_week}, {iso_year}"
+            if not latest_record_groups or latest_record_groups[-1]["key"] != group_key:
+                latest_record_groups.append({"key": group_key, "label": group_label, "records": []})
+            latest_record_groups[-1]["records"].append(record)
         due_events = get_due_scheduled_events()
         for event in due_events:
             flash(
@@ -2360,11 +2414,20 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             )
         return render_template(
             "index.html",
-            latest_records=query_records_latest(None if limit == "all" else limit),
+            latest_records=latest_records,
+            latest_record_groups=latest_record_groups,
             dashboard_kpis=query_dashboard_kpis() if session.get("role") == "admin" else None,
             event_types=EVENT_TYPES,
             can_create_records=app.config.get("TESTING") or user_has_permission("can_create_records"),
-            limit=limit,
+            period=period,
+            period_label={
+                "week": "Zdarzenia z ostatniego tygodnia",
+                "month": "Zdarzenia z ostatniego miesiąca",
+                "year": "Zdarzenia z ostatniego roku",
+                "two_years": "Zdarzenia z ostatnich 2 lat",
+                "all": "Wszystkie zdarzenia",
+            }[period],
+            grouping=grouping,
             due_events=due_events,
         )
 
@@ -3898,19 +3961,30 @@ def delete_scheduled_event(event_id: int) -> None:
     )
 
 
-def query_records_latest(limit: int | str | None = 20) -> list[sqlite3.Row]:
+def query_records_latest(
+    limit: int | str | None = 20,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> list[sqlite3.Row]:
     db = get_db()
     query = """
         SELECT r.*, m.name, m.machine_type, m.serial_number,
             (SELECT COUNT(*) FROM attachments a WHERE a.record_id = r.id) AS attachment_count
         FROM repair_records r
         JOIN machines m ON m.id = r.machine_id
-        ORDER BY r.occurrence_at DESC, r.id DESC
+        WHERE 1 = 1
     """
     params: list[Any] = []
+    if start_date:
+        query += " AND r.occurrence_at >= ?"
+        params.append(start_date)
+    if end_date:
+        query += " AND r.occurrence_at < ?"
+        params.append(end_date)
+    query += " ORDER BY r.occurrence_at DESC, r.id DESC"
     if limit is not None and limit != "all":
-        query += " LIMIT ?"
         params.append(int(limit))
+        query += " LIMIT ?"
     return list(db.execute(query, params).fetchall())
 
 

@@ -137,10 +137,11 @@ class RepairReportAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        page = response.get_data(as_text=True)
-        self.assertIn("Rekord został zapisany.", page)
-        self.assertIn("2.5", page)
-        self.assertIn("200.0", page)
+        response_page = response.get_data(as_text=True)
+        self.assertIn("Rekord został zapisany.", response_page)
+        record_page = self.client.get("/?period=all").get_data(as_text=True)
+        self.assertIn("2.5", record_page)
+        self.assertIn("200.0", record_page)
 
     def test_copy_record_creates_new_record_with_submitted_occurrence(self):
         self.client.post(
@@ -290,7 +291,7 @@ class RepairReportAppTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-        page = self.client.get("/").get_data(as_text=True)
+        page = self.client.get("/?period=all").get_data(as_text=True)
         self.assertIn("08-10-2026\n14:35", page)
         for path in ("/new", "/", "/filter"):
             with self.subTest(path=path):
@@ -815,7 +816,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn('placeholder="dd-mm-rrrr gg:mm"', form_page)
         self.assertNotIn('<option value="Awaria">', form_page)
         self.assertIn('<option value="Przegląd">', form_page)
-        home_page = self.client.get("/").get_data(as_text=True)
+        home_page = self.client.get("/?period=all").get_data(as_text=True)
         self.assertIn("na 15-12-2020 13:45.", home_page)
         self.assertIn('id="kpi-weekly-failures"', home_page)
         self.assertIn('id="kpi-downtime"', home_page)
@@ -887,7 +888,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertEqual(tuple(edited_event), ("Przegląd zaktualizowany", "Nowa przyczyna", "2020-12-16 14:30"))
         completed_response = self.client.post(f"/scheduled/{event_id}/done")
         self.assertEqual(completed_response.status_code, 302)
-        main_page = self.client.get("/").get_data(as_text=True)
+        main_page = self.client.get("/?period=all").get_data(as_text=True)
         self.assertIn("Przegląd zaktualizowany", main_page)
         with self.app.app_context():
             linked_record = get_db().execute(
@@ -1346,7 +1347,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertEqual(linked["description"], "Stary wykonany przegląd")
         self.assertEqual(linked["cause"], "Przegląd okresowy")
         self.assertEqual(count, 1)
-        self.assertIn("Stary wykonany przegląd", self.client.get("/").get_data(as_text=True))
+        self.assertIn("Stary wykonany przegląd", self.client.get("/?period=all").get_data(as_text=True))
 
     def test_completing_recurring_event_keeps_next_occurrence_planned(self):
         create_response = self.client.post(
@@ -1716,11 +1717,49 @@ class RepairReportAppTests(unittest.TestCase):
 
         response = self.client.get("/?limit=all")
         self.assertEqual(response.status_code, 200)
-        page = response.get_data(as_text=True)
-        self.assertIn("Ostatnie 3 rekordów", page)
+        page = self.client.get("/?period=all").get_data(as_text=True)
+        self.assertIn("Wszystkie zdarzenia", page)
+        self.assertNotIn("Zdarzenia: 3", page)
         self.assertIn("Opis 0", page)
         self.assertIn("Opis 1", page)
         self.assertIn("Opis 2", page)
+
+    def test_home_filters_by_period_and_groups_records(self):
+        today = datetime.now().date()
+        occurrence_days = (today - timedelta(days=2), today - timedelta(days=9), today - timedelta(days=40))
+        for idx, occurrence_day in enumerate(occurrence_days):
+            self.client.post(
+                "/",
+                data={
+                    "occurrence_at": f"{occurrence_day.isoformat()}T08:00",
+                    "machine_name": f"Okres {idx}",
+                    "machine_type": "Typ",
+                    "serial_number": f"PER-{idx}",
+                    "event_type": "Awaria",
+                    "description": f"Rekord okresu {idx}",
+                },
+            )
+
+        default_page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('<option value="month" selected>', default_page)
+
+        week_page = self.client.get("/?period=week&group=day").get_data(as_text=True)
+        self.assertIn("Rekord okresu 0", week_page)
+        self.assertNotIn("Rekord okresu 1", week_page)
+        self.assertNotIn("Rekord okresu 2", week_page)
+        self.assertIn("Grupuj:", week_page)
+        self.assertIn("Dziennie", week_page)
+
+        month_page = self.client.get("/?period=month").get_data(as_text=True)
+        self.assertIn("Rekord okresu 0", month_page)
+        self.assertIn("Rekord okresu 1", month_page)
+        self.assertNotIn("Rekord okresu 2", month_page)
+
+        all_page = self.client.get("/?period=all&group=week").get_data(as_text=True)
+        self.assertIn("Rekord okresu 0", all_page)
+        self.assertIn("Rekord okresu 1", all_page)
+        self.assertIn("Rekord okresu 2", all_page)
+        self.assertIn("Tydzień", all_page)
 
     def test_dashboard_kpis_use_all_records_from_current_month_not_visible_limit(self):
         with self.client.session_transaction() as session:
@@ -1865,9 +1904,10 @@ class RepairReportAppTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        page = response.get_data(as_text=True)
-        self.assertIn("Zaimportowano 1 rekordów, pominięto 1.", page)
-        self.assertIn("Gilotyna", page)
+        response_page = response.get_data(as_text=True)
+        self.assertIn("Zaimportowano 1 rekordów, pominięto 1.", response_page)
+        record_page = self.client.get("/?period=all").get_data(as_text=True)
+        self.assertIn("Gilotyna", record_page)
         with self.app.app_context():
             participants = get_db().execute(
                 "SELECT participants FROM repair_records WHERE description = ?",

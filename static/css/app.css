@@ -661,6 +661,16 @@
         .mt-section { margin-top: 1.25rem; }
         .sep { border: none; border-top: 1px solid var(--border); margin: 1rem 0; }
         .empty-row td { text-align: center; color: var(--muted); padding: 2rem; }
+        .record-group-row th {
+            background: var(--bg-th);
+            color: var(--accent);
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            padding: 0.55rem 0.75rem;
+            text-align: left;
+            border-top: 1px solid var(--border);
+        }
         .hint-block {
             text-align: center;
             padding: 1.5rem;
