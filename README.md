@@ -165,13 +165,13 @@ inną datę.
 
 ### Import / Export
 
-Strona **Import / Export** jest dostępna pod adresem `/data`. Pozwala importować
+Strona **Import / Export** jest dostępna pod adresem `/admin/data`. Pozwala importować
 dane z plików Excel `.xls` i `.xlsx`. Aplikacja szuka arkusza `ZBIORCZE`; jeśli
 go nie znajdzie, używa pierwszego arkusza. Kolumny są dopasowywane automatycznie,
-a importowane dane nie usuwają istniejących rekordów. Import jest dostępny dla
-administratora oraz użytkownika z uprawnieniem do tworzenia rekordów.
+a importowane dane nie usuwają istniejących rekordów. Strona oraz import i eksport
+są dostępne wyłącznie dla administratora.
 
-Użytkownicy inni niż gość mogą pobrać eksport całej bazy jako plik `.xlsx`.
+Administrator może pobrać eksport całej bazy jako plik `.xlsx`.
 Plik zawiera arkusz `ZBIORCZE` z kolumnami w układzie raportu tygodniowego.
 
 Administrator znajdzie na tej stronie również import i eksport bazy maszyn.

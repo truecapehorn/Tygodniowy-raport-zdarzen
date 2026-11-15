@@ -215,11 +215,9 @@ class RepairReportAppTests(unittest.TestCase):
         client = app.test_client()
 
         self.assertEqual(client.get("/").status_code, 200)
-        data_page = client.get("/data")
-        self.assertEqual(data_page.status_code, 200)
-        data_page_html = data_page.get_data(as_text=True)
-        self.assertNotIn("Eksportuj całą bazę", data_page_html)
-        self.assertNotIn("Import / export bazy maszyn", data_page_html)
+        data_page = client.get("/admin/data")
+        self.assertEqual(data_page.status_code, 302)
+        self.assertEqual(data_page.headers["Location"], "/")
 
         filter_page = client.get("/filter?description_terms=test")
         self.assertEqual(filter_page.status_code, 200)
@@ -250,6 +248,32 @@ class RepairReportAppTests(unittest.TestCase):
         with app.app_context():
             record_count = get_db().execute("SELECT COUNT(*) FROM repair_records").fetchone()[0]
         self.assertEqual(record_count, 0)
+
+    def test_regular_user_cannot_access_import_export_endpoints(self):
+        app = create_app(
+            {
+                "TESTING": False,
+                "REQUIRE_LOGIN": False,
+                "DATABASE": str(self.database_path),
+                "UPLOAD_DIR": str(Path(self.temp_dir.name) / "uploads"),
+                "SECRET_KEY": "test",
+            }
+        )
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["logged_in"] = True
+            session["role"] = "user"
+            session["username"] = "operator"
+
+        for path in ("/data", "/admin/data", "/export", "/export/bundle"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertEqual(response.headers["Location"], "/", path)
+
+        for path in ("/admin/data", "/import"):
+            response = client.post(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertEqual(response.headers["Location"], "/", path)
 
     def test_polish_date_format_is_displayed_and_accepted(self):
         response = self.client.post(
@@ -1596,7 +1620,7 @@ class RepairReportAppTests(unittest.TestCase):
             session["logged_in"] = True
             session["role"] = "admin"
 
-        data_page = self.client.get("/data").get_data(as_text=True)
+        data_page = self.client.get("/admin/data").get_data(as_text=True)
         machines_page = self.client.get("/admin/machines").get_data(as_text=True)
 
         self.assertIn("Import / export bazy maszyn", data_page)
@@ -2545,7 +2569,7 @@ class RepairReportAppTests(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.request.path, "/data")
+        self.assertEqual(response.request.path, "/admin/data")
         self.assertIn("Dodano: 1, zaktualizowano: 1, pominięto: 0", response.get_data(as_text=True))
 
         with self.app.app_context():

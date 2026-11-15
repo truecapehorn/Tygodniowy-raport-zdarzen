@@ -2420,9 +2420,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def import_data():
         if request.method == "GET":
             return redirect(url_for("data_page"), code=301)
-        if not app.config.get("TESTING") and not user_has_permission("can_create_records"):
-            flash("Brak uprawnie\u0144 do importu danych.", "error")
-            return redirect(url_for("data_page"))
+        if not app.config.get("TESTING") and session.get("role") != "admin":
+            flash("Brak uprawnie\u0144 administratora.", "error")
+            return redirect(url_for("index"))
         upload = request.files.get("file")
         if not upload or not upload.filename:
             flash("Wybierz plik Excel do importu.", "error")
@@ -2440,11 +2440,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         return redirect(url_for("index"))
 
     @app.route("/data", methods=["GET", "POST"])
+    def legacy_data_page():
+        if not app.config.get("TESTING") and session.get("role") != "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        return redirect(url_for("data_page"), code=301 if request.method == "GET" else 308)
+
+    @app.route("/admin/data", methods=["GET", "POST"])
     def data_page():
+        if not app.config.get("TESTING") and session.get("role") != "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
         if request.method == "POST":
-            if not app.config.get("TESTING") and not user_has_permission("can_create_records"):
-                flash("Brak uprawnie\u0144 do importu danych.", "error")
-                return redirect(url_for("data_page"))
             upload = request.files.get("file")
             if not upload or not upload.filename:
                 flash("Wybierz plik Excel do importu.", "error")
@@ -2464,9 +2471,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/export")
     def export_data():
-        if not app.config.get("TESTING") and session.get("role") == "guest":
+        if not app.config.get("TESTING") and session.get("role") != "admin":
             flash("Konto gościa nie ma uprawnień do eksportu danych.", "error")
-            return redirect(url_for("filter_page"))
+            return redirect(url_for("index"))
 
         filters = {
             "machine": request.args.get("machine", "").strip(),
@@ -2528,9 +2535,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/export/bundle")
     def export_records_bundle():
-        if not app.config.get("TESTING") and session.get("role") == "guest":
+        if not app.config.get("TESTING") and session.get("role") != "admin":
             flash("Konto gościa nie ma uprawnień do eksportu danych.", "error")
-            return redirect(url_for("filter_page"))
+            return redirect(url_for("index"))
 
         records = query_records({
             "machine": "", "machine_type": "", "serial_number": "", "event_type": "",

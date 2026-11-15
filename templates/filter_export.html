@@ -82,7 +82,7 @@
             <button type="submit" class="btn btn-primary">Filtruj</button>
             {% if filter_active %}
             <a href="{{ url_for('filter_page') }}" class="btn btn-outline btn-sm">Wyczyść</a>
-            {% if user_role != 'guest' %}
+            {% if user_role == 'admin' %}
             <a href="{{ url_for('export_data', **filters) }}" class="btn btn-success">Eksportuj wyniki (.xlsx)</a>
             {% endif %}
             {% endif %}

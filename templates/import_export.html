@@ -7,7 +7,7 @@
 <div class="page-title">Import / Eksport <small>Zarządzanie danymi bazy</small></div>
 
 <div class="transfer-grid">
-    {% if user_role == 'admin' or (current_user and current_user.can_create_records) or user_role != 'guest' %}
+    {% if user_role == 'admin' %}
     <section class="card transfer-card">
         <div class="card-title">Baza zdarzeń</div>
         <p class="transfer-description">
@@ -16,7 +16,7 @@
             Import zdarzeń nie usuwa istniejących rekordów.
         </p>
         <div class="transfer-actions">
-            {% if user_role == 'admin' or (current_user and current_user.can_create_records) %}
+            {% if user_role == 'admin' %}
             <form class="transfer-action" method="post" enctype="multipart/form-data">
                 <label class="transfer-action-label" for="records-import-file">Import z Excela lub paczki ZIP</label>
                 <div class="transfer-control-row">
@@ -25,7 +25,7 @@
                 </div>
             </form>
             {% endif %}
-            {% if user_role != 'guest' %}
+            {% if user_role == 'admin' %}
             <div class="transfer-action">
                 <span class="transfer-action-label">Eksport danych</span>
                 <div class="transfer-export-buttons">
