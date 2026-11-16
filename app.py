@@ -2119,10 +2119,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "machine_id": machine_id,
         }
 
-    @app.route("/statystyki")
+    @app.route("/admin/statystyki")
     def stats_page():
-        if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
-            flash("Brak uprawnień do przeglądania statystyk.", "error")
+        if session.get("role") != "admin":
+            flash("Brak uprawnień administratora.", "error")
             return redirect(url_for("index"))
         options = stats_request_options()
         all_machines = get_db().execute(
@@ -2140,8 +2140,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/api/stats")
     def stats_api():
-        if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
-            return jsonify({"error": "Brak uprawnień do przeglądania statystyk."}), 403
+        if session.get("role") != "admin":
+            return jsonify({"error": "Brak uprawnień administratora."}), 403
         records, scheduled = load_stats_inputs()
         timezone_name = app.config.get("TIMEZONE", "Europe/Warsaw")
         now = datetime.now(ZoneInfo(timezone_name)).replace(tzinfo=None)

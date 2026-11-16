@@ -290,9 +290,20 @@ class StatsRouteTests(unittest.TestCase):
             }
         )
         self.client = self.app.test_client()
+        with self.client.session_transaction() as session:
+            session["logged_in"] = True
+            session["role"] = "admin"
+            session["username"] = "admin"
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def test_stats_are_restricted_to_admin(self):
+        with self.client.session_transaction() as session:
+            session["role"] = "user"
+        self.assertEqual(self.client.get("/admin/statystyki").status_code, 302)
+        self.assertEqual(self.client.get("/api/stats").status_code, 403)
+        self.assertEqual(self.client.get("/statystyki").status_code, 404)
 
     def add_record(self, machine, event_type, occurred, repaired, labor="1", material="20"):
         response = self.client.post(
@@ -316,7 +327,7 @@ class StatsRouteTests(unittest.TestCase):
     def test_stats_page_renders_filters_and_menu_link(self):
         self.add_record("Prasa 1", "Awaria", "2026-08-30T08:00", "2026-08-30T10:30")
 
-        page = self.client.get("/statystyki?preset=all").get_data(as_text=True)
+        page = self.client.get("/admin/statystyki?preset=all").get_data(as_text=True)
 
         self.assertIn('id="stats-root"', page)
         self.assertIn("js/vendor/chart.umd.js", page)
@@ -326,7 +337,7 @@ class StatsRouteTests(unittest.TestCase):
         self.assertIn(">Statystyki</a>", self.client.get("/").get_data(as_text=True))
 
     def test_stats_page_with_unknown_preset_selects_default(self):
-        page = self.client.get("/statystyki?preset=bzdura&machine_id=abc").get_data(as_text=True)
+        page = self.client.get("/admin/statystyki?preset=bzdura&machine_id=abc").get_data(as_text=True)
 
         self.assertIn('<option value="12w" selected>', page)
 

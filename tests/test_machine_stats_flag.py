@@ -140,7 +140,7 @@ class MachineStatsFlagTests(unittest.TestCase):
 
         page = self.client.get("/admin/machines").get_data(as_text=True)
 
-        self.assertIn("STATYSTYKI", page)
+        self.assertIn("KPI <span aria-hidden", page)
         self.assertIn('<span class="machine-stats-badge is-off">Nie</span>', page)
         self.assertIn('<span class="machine-stats-badge is-on">Tak</span>', page)
         self.assertIn('data-include-in-stats="0"', page)
@@ -177,7 +177,7 @@ class MachineStatsFlagTests(unittest.TestCase):
         prasa = self.create_machine("Prasa", "P-1")
         budynek = self.create_machine("Budynek", "B-1", include_in_stats="0")
 
-        page = self.client.get("/statystyki?preset=all").get_data(as_text=True)
+        page = self.client.get("/admin/statystyki?preset=all").get_data(as_text=True)
 
         self.assertIn("Pominięte w statystykach (1)", page)
         self.assertIn("Budynek", page)
@@ -188,7 +188,7 @@ class MachineStatsFlagTests(unittest.TestCase):
     def test_stats_page_without_excluded_machines_has_no_note(self):
         self.create_machine("Prasa", "P-1")
 
-        page = self.client.get("/statystyki?preset=all").get_data(as_text=True)
+        page = self.client.get("/admin/statystyki?preset=all").get_data(as_text=True)
 
         self.assertNotIn("Pominięte w statystykach", page)
 

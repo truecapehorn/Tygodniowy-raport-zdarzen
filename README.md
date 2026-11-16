@@ -173,9 +173,8 @@ inną datę.
 
 ![Panel statystyk: wskaźniki, wykresy i tabela maszyn](docs/screenshots/statystyki.png)
 
-Strona **Statystyki** (`/statystyki`) podsumowuje rejestr w postaci wskaźników i
-wykresów. Jest dostępna dla każdego użytkownika z uprawnieniem do przeglądania
-rekordów. Dane pobiera z punktu `/api/stats`, a obliczenia wykonuje moduł
+Strona **Statystyki** (`/admin/statystyki`) podsumowuje rejestr w postaci wskaźników i
+wykresów. Jest dostępna wyłącznie dla konta administratora. Dane pobiera z punktu `/api/stats`, a obliczenia wykonuje moduł
 `stats.py`.
 
 **Filtry.** Okres: ostatnie 4, 12, 26 lub 52 tygodnie, od początku roku, cały
