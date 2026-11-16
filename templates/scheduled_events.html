@@ -56,6 +56,9 @@ data-notes="{{ event.notes or '' }}"
     <div class="page-title scheduled-page-title">Planowanie zdarzeń <small>Harmonogram przeglądów, interwencji i działań utrzymania ruchu</small>
     {% if user_role == 'admin' or (current_user and current_user.can_create_records) %}
     <a href="{{ url_for('new_scheduled_event') }}" class="btn btn-primary btn-sm">+ Zaplanuj nowe zdarzenie</a>
+    {% if user_role == 'admin' or (current_user and current_user.is_admin) %}
+    <a href="{{ url_for('scheduled_events_trash') }}" class="btn btn-outline btn-sm">Kosz</a>
+    {% endif %}
     {% endif %}
     </div>
 </div>
@@ -276,7 +279,7 @@ data-notes="{{ event.notes or '' }}"
                         <div class="actions">
                             {% if user_role == 'admin' or (current_user and current_user.can_delete_records) %}
                             <form method="post" action="{{ url_for('scheduled_event_delete', event_id=event.id) }}" class="u-display-inline"
-                                  onsubmit="return confirm('Czy na pewno usunąć to zaplanowane zdarzenie?\nOperacja jest nieodwracalna.');">
+                                  onsubmit="return confirm('Przenieść to zaplanowane zdarzenie do kosza?\nAdministrator będzie mógł je przywrócić.');">
                                 <button type="submit" class="btn btn-outline btn-danger btn-sm">Usuń</button>
                             </form>
                             {% endif %}
@@ -347,7 +350,7 @@ data-notes="{{ event.notes or '' }}"
                     <td class="text-muted">{{ recurrence_label(event.repeat_interval, event.repeat_unit) }}</td>
                     <td>{{ event.description }}</td>
                     <td>
-                        {% if user_role == 'admin' or (current_user and current_user.can_edit_records) %}
+                        {% if user_role == 'admin' or (current_user and current_user.can_delete_records) %}
                         <form method="post" action="{{ url_for('scheduled_event_undo', event_id=event.id) }}" class="u-display-inline"
                               onsubmit="return confirm('Cofnąć wykonanie tego zdarzenia?{% if event.repair_record_id %} Powiązany wpis w rejestrze głównym i jego załączniki zostaną usunięte.{% endif %}{% if event.repeat_interval and event.repeat_unit != 'none' %} Następny termin utworzony przez powtarzanie także zostanie usunięty.{% endif %}');">
                             <input type="hidden" name="expected_planned_at" value="{{ event.planned_at }}">
@@ -356,7 +359,7 @@ data-notes="{{ event.notes or '' }}"
                         {% endif %}
                         {% if user_role == 'admin' or (current_user and current_user.can_delete_records) %}
                         <form method="post" action="{{ url_for('scheduled_event_delete', event_id=event.id) }}" class="u-display-inline"
-                              onsubmit="return confirm('Czy na pewno usunąć to zaplanowane zdarzenie?\nOperacja jest nieodwracalna.');">
+                              onsubmit="return confirm('Przenieść to zaplanowane zdarzenie do kosza?\nAdministrator będzie mógł je przywrócić.');">
                             <button type="submit" class="btn btn-outline btn-danger btn-sm">Usuń</button>
                         </form>
                         {% endif %}
@@ -383,15 +386,15 @@ data-notes="{{ event.notes or '' }}"
                     <input type="hidden" name="expected_planned_at">
                     <button type="submit" class="btn btn-outline btn-success btn-sm">Wykonano</button>
                 </form>
+                {% endif %}
+                {% if user_role == 'admin' or (current_user and current_user.can_delete_records) %}
                 <form id="scheduled-modal-undo-form" method="post" class="u-display-none"
                       onsubmit="return confirm('Cofnąć wykonanie tego zdarzenia? Powiązany wpis rejestru utworzony przez realizację (jeśli istnieje), jego załączniki oraz następny termin cykliczny mogą zostać usunięte.');">
                     <input type="hidden" name="expected_planned_at">
                     <button type="submit" class="btn btn-outline btn-sm">Cofnij Wykonanie</button>
                 </form>
-                {% endif %}
-                {% if user_role == 'admin' or (current_user and current_user.can_delete_records) %}
                 <form id="scheduled-modal-delete-form" method="post" class="u-display-inline"
-                      onsubmit="return confirm('Czy na pewno usunąć to zaplanowane zdarzenie?\nOperacja jest nieodwracalna.');">
+                      onsubmit="return confirm('Przenieść to zaplanowane zdarzenie do kosza?\nAdministrator będzie mógł je przywrócić.');">
                     <button type="submit" class="btn btn-outline btn-danger btn-sm">Usuń</button>
                 </form>
                 {% endif %}

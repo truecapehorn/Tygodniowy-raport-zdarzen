@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Kosz zaplanowanych zdarzeń – Tygodniowy raport zdarzeń DUR{% endblock %}
+{% block content %}
+<div class="page-title">
+    Kosz zaplanowanych zdarzeń
+    <small>Usunięte zdarzenia można przywrócić</small>
+    <a href="{{ url_for('scheduled_events') }}" class="btn btn-outline btn-sm">← Wróć do planowania</a>
+</div>
+<div class="card">
+    {% if deleted_events %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Maszyna</th>
+                    <th>Rodzaj</th>
+                    <th>Planowana data</th>
+                    <th>Opis</th>
+                    <th>Utworzył</th>
+                    <th>Usunął</th>
+                    <th>Usunięto</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for event in deleted_events %}
+                <tr>
+                    <td>{{ event.name }}<br><span class="text-muted">{{ event.machine_type }} {{ event.serial_number }}</span></td>
+                    <td>{{ event.event_type }}</td>
+                    <td>{{ event.planned_at|datetime }}</td>
+                    <td>{{ event.description }}</td>
+                    <td class="text-muted">{{ event.created_by_username or '—' }}</td>
+                    <td class="text-muted">{{ event.deleted_by_username or '—' }}</td>
+                    <td class="text-muted">{{ event.deleted_at|datetime }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('scheduled_event_restore', event_id=event.id) }}" class="u-display-inline">
+                            <button type="submit" class="btn btn-outline btn-success btn-sm">Przywróć</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted">Kosz jest pusty.</p>
+    {% endif %}
+</div>
+{% endblock %}

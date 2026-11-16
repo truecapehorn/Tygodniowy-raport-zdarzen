@@ -392,6 +392,8 @@ CREATE TABLE IF NOT EXISTS scheduled_events (
     recurrence_next_event_id INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    deleted_by_user_id INTEGER,
     FOREIGN KEY(machine_id) REFERENCES machines(id),
     FOREIGN KEY(created_by_user_id) REFERENCES users(id)
 );
@@ -948,11 +950,19 @@ def current_user_id() -> int | None:
     return int(user_id) if user_id else None
 
 
-def scheduled_event_is_visible_to_current_user(event: sqlite3.Row) -> bool:
+def scheduled_event_is_owned_or_shared(event: sqlite3.Row) -> bool:
+    """Private ("Własne") events belong to their author; all others are shared."""
     return (
         event["event_type"] != "Własne"
         or event["created_by_user_id"] == current_user_id()
     )
+
+
+def scheduled_event_is_visible_to_current_user(event: sqlite3.Row) -> bool:
+    # Events moved to the trash (soft-deleted) behave as if they did not exist.
+    if event["deleted_at"] is not None:
+        return False
+    return scheduled_event_is_owned_or_shared(event)
 
 
 def user_has_permission(permission_name: str) -> bool:
@@ -1986,8 +1996,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/scheduled/<int:event_id>/undo", methods=["POST"])
     @app.route("/planowanie/<int:event_id>/undo", methods=["POST"])
     def scheduled_event_undo(event_id: int):
-        if not app.config.get("TESTING") and not user_has_permission("can_edit_records"):
-            flash("Brak uprawnień do cofania wykonania zdarzeń.", "error")
+        # Undoing a completion permanently removes the linked register record, its
+        # attachments and the next recurring date, so it needs delete permission.
+        if not app.config.get("TESTING") and not user_has_permission("can_delete_records"):
+            flash("Brak uprawnień do cofania wykonania zdarzeń (wymagane uprawnienie do usuwania).", "error")
             return redirect(url_for("scheduled_events"))
         try:
             record_id, next_event_removed = undo_scheduled_event_completion(
@@ -2016,8 +2028,34 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         except ValueError as exc:
             flash(str(exc), "error")
             return redirect(url_for("scheduled_events"))
-        flash("Zaplanowane zdarzenie zostało usunięte.", "success")
+        flash("Zaplanowane zdarzenie przeniesiono do kosza. Administrator może je przywrócić.", "success")
         return redirect(url_for("scheduled_events"))
+
+    @app.route("/scheduled/trash")
+    @app.route("/planowanie/kosz")
+    def scheduled_events_trash():
+        if not app.config.get("TESTING") and session.get("role") != "admin" and not (
+            (get_current_user() is not None) and bool(get_current_user()["is_admin"])
+        ):
+            flash("Kosz zdarzeń jest dostępny tylko dla administratora.", "error")
+            return redirect(url_for("scheduled_events"))
+        return render_template("scheduled_trash.html", deleted_events=get_deleted_scheduled_events())
+
+    @app.route("/scheduled/<int:event_id>/restore", methods=["POST"])
+    @app.route("/planowanie/<int:event_id>/restore", methods=["POST"])
+    def scheduled_event_restore(event_id: int):
+        if not app.config.get("TESTING") and session.get("role") != "admin" and not (
+            (get_current_user() is not None) and bool(get_current_user()["is_admin"])
+        ):
+            flash("Przywracanie zdarzeń jest dostępne tylko dla administratora.", "error")
+            return redirect(url_for("scheduled_events"))
+        try:
+            restore_scheduled_event(event_id)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("scheduled_events_trash"))
+        flash("Zdarzenie zostało przywrócone z kosza.", "success")
+        return redirect(url_for("scheduled_events_trash"))
 
     @app.route("/scheduled/<int:event_id>/edit", methods=["POST"])
     @app.route("/planowanie/<int:event_id>/edit", methods=["POST"])
@@ -3325,6 +3363,8 @@ def init_db() -> None:
         ("repair_method", "TEXT"),
         ("replaced_parts", "TEXT"),
         ("recurrence_next_event_id", "INTEGER"),
+        ("deleted_at", "TEXT"),
+        ("deleted_by_user_id", "INTEGER"),
     ):
         if column not in scheduled_columns:
             db.execute(f"ALTER TABLE scheduled_events ADD COLUMN {column} {column_type}")
@@ -3484,6 +3524,7 @@ def materialize_completed_scheduled_events() -> None:
         """
         SELECT * FROM scheduled_events
         WHERE status = 'done' AND repair_record_id IS NULL AND event_type != 'Własne'
+          AND deleted_at IS NULL
         ORDER BY id
         """
     ).fetchall()
@@ -3658,7 +3699,7 @@ def undo_scheduled_event_completion(
         candidates = db.execute(
             """
             SELECT id FROM scheduled_events
-            WHERE status = 'planned' AND machine_id = ? AND planned_at = ?
+            WHERE status = 'planned' AND deleted_at IS NULL AND machine_id = ? AND planned_at = ?
               AND event_type = ? AND description = ? AND cause IS ?
               AND repair_method IS ? AND replaced_parts IS ? AND notes IS ?
               AND repeat_interval = ? AND repeat_unit = ? AND created_by_user_id IS ?
@@ -3742,7 +3783,7 @@ def undo_scheduled_event_completion(
         )
     log_user_activity(
         "undo_complete_scheduled_event",
-        f"Cofnięto wykonanie zdarzenia #{event_id}."
+        f"Cofnięto wykonanie zdarzenia #{event_id} ({_scheduled_event_snapshot(db, event)})."
         + (f" Usunięto następny termin #{next_event_id}." if next_event_id is not None else "")
         + (f" Usunięto rekord rejestru #{record_id}." if record_id is not None else ""),
         target_type="scheduled_event",
@@ -3838,7 +3879,8 @@ def get_scheduled_events(status: str | None = None) -> list[sqlite3.Row]:
         FROM scheduled_events se
         JOIN machines m ON m.id = se.machine_id
         LEFT JOIN users u ON u.id = se.created_by_user_id
-        WHERE (se.event_type != 'Własne' OR se.created_by_user_id = ?)
+        WHERE se.deleted_at IS NULL
+          AND (se.event_type != 'Własne' OR se.created_by_user_id = ?)
     """
     user_id = current_user_id()
     params: list[Any] = [user_id if user_id is not None else -1]
@@ -3857,7 +3899,7 @@ def get_due_scheduled_events() -> list[sqlite3.Row]:
         SELECT se.*, m.name, m.machine_type, m.serial_number
         FROM scheduled_events se
         JOIN machines m ON m.id = se.machine_id
-        WHERE se.status = 'planned' AND date(se.planned_at) <= date(?)
+        WHERE se.status = 'planned' AND se.deleted_at IS NULL AND date(se.planned_at) <= date(?)
           AND (se.event_type != 'Własne' OR se.created_by_user_id = ?)
         ORDER BY se.planned_at ASC, se.id DESC
         """,
@@ -4003,7 +4045,26 @@ def update_scheduled_event(event_id: int, form: dict[str, Any]) -> None:
     )
 
 
+def _scheduled_event_snapshot(db: sqlite3.Connection, event: sqlite3.Row) -> str:
+    """Readable one-line snapshot of an event, so the activity log alone can identify it."""
+    machine = db.execute(
+        "SELECT name, serial_number FROM machines WHERE id = ?",
+        (int(event["machine_id"]),),
+    ).fetchone()
+    machine_label = (
+        f"{machine['name']} (SN: {machine['serial_number'] or '-'})" if machine is not None else f"maszyna #{event['machine_id']}"
+    )
+    description = str(event["description"] or "").replace("\n", " ").strip()
+    if len(description) > 200:
+        description = description[:200] + "…"
+    return (
+        f"maszyna: {machine_label}; typ: {event['event_type']}; termin: {event['planned_at']}; "
+        f"status: {event['status']}; opis: {description}"
+    )
+
+
 def delete_scheduled_event(event_id: int) -> None:
+    """Move a planned event to the trash (soft delete); it can be restored by an admin."""
     db = get_db()
     event = db.execute(
         "SELECT * FROM scheduled_events WHERE id = ?",
@@ -4011,13 +4072,60 @@ def delete_scheduled_event(event_id: int) -> None:
     ).fetchone()
     if event is None or not scheduled_event_is_visible_to_current_user(event):
         raise ValueError(f"Zaplanowane zdarzenie #{event_id} nie istnieje.")
-    db.execute("DELETE FROM scheduled_events WHERE id = ?", (event_id,))
+    snapshot = _scheduled_event_snapshot(db, event)
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    db.execute(
+        "UPDATE scheduled_events SET deleted_at = ?, deleted_by_user_id = ?, updated_at = ? WHERE id = ?",
+        (now, current_user_id(), now, event_id),
+    )
     db.commit()
     log_user_activity(
         "delete_scheduled_event",
-        f"Usunięto zaplanowane zdarzenie #{event_id}.",
+        f"Przeniesiono do kosza zaplanowane zdarzenie #{event_id} ({snapshot}).",
         target_type="scheduled_event",
         target_id=event_id,
+    )
+
+
+def restore_scheduled_event(event_id: int) -> None:
+    db = get_db()
+    event = db.execute(
+        "SELECT * FROM scheduled_events WHERE id = ? AND deleted_at IS NOT NULL",
+        (event_id,),
+    ).fetchone()
+    if event is None or not scheduled_event_is_owned_or_shared(event):
+        raise ValueError(f"Zdarzenie #{event_id} nie znajduje się w koszu.")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    db.execute(
+        "UPDATE scheduled_events SET deleted_at = NULL, deleted_by_user_id = NULL, updated_at = ? WHERE id = ?",
+        (now, event_id),
+    )
+    db.commit()
+    log_user_activity(
+        "restore_scheduled_event",
+        f"Przywrócono z kosza zaplanowane zdarzenie #{event_id} ({_scheduled_event_snapshot(db, event)}).",
+        target_type="scheduled_event",
+        target_id=event_id,
+    )
+
+
+def get_deleted_scheduled_events() -> list[sqlite3.Row]:
+    db = get_db()
+    return list(
+        db.execute(
+            """
+            SELECT se.*, m.name, m.machine_type, m.serial_number,
+                   u.username AS created_by_username, du.username AS deleted_by_username
+            FROM scheduled_events se
+            JOIN machines m ON m.id = se.machine_id
+            LEFT JOIN users u ON u.id = se.created_by_user_id
+            LEFT JOIN users du ON du.id = se.deleted_by_user_id
+            WHERE se.deleted_at IS NOT NULL
+              AND (se.event_type != 'Własne' OR se.created_by_user_id = ?)
+            ORDER BY se.deleted_at DESC, se.id DESC
+            """,
+            (current_user_id() if current_user_id() is not None else -1,),
+        ).fetchall()
     )
 
 
@@ -4055,7 +4163,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         SELECT se.id, se.machine_id, se.event_type, se.description, se.planned_at, se.status,
                m.name AS machine_name, m.machine_type, m.serial_number
         FROM scheduled_events se JOIN machines m ON m.id = se.machine_id
-        WHERE m.include_in_stats = 1
+        WHERE m.include_in_stats = 1 AND se.deleted_at IS NULL
         """
     ):
         item = dict(row)

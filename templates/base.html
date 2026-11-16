@@ -32,7 +32,7 @@
             <li><a href="{{ url_for('index') }}"           {% if request.endpoint == 'index'           %}class="active"{% endif %}>Rejestr zdarzeń</a></li>
             <li><a href="{{ url_for('filter_page') }}"    {% if request.endpoint == 'filter_page'    %}class="active"{% endif %}>Filtrowanie</a></li>
             {% if user_role == 'admin' or (current_user and current_user.can_create_records) %}
-            <li><a href="{{ url_for('scheduled_events') }}" {% if request.endpoint in ('scheduled_events', 'new_scheduled_event', 'scheduled_event_done', 'scheduled_event_delete', 'scheduled_event_edit') %}class="active"{% endif %}>Planowanie</a></li>
+            <li><a href="{{ url_for('scheduled_events') }}" {% if request.endpoint in ('scheduled_events', 'new_scheduled_event', 'scheduled_event_done', 'scheduled_event_delete', 'scheduled_event_edit', 'scheduled_events_trash', 'scheduled_event_restore') %}class="active"{% endif %}>Planowanie</a></li>
             {% endif %}
             {% if user_role == 'admin' or (current_user and (current_user.can_create_records or current_user.can_edit_records or current_user.can_delete_records)) %}
             <li><a href="{{ url_for('admin_machines') }}" {% if request.endpoint in ('admin_machines', 'admin_edit_machine', 'admin_delete_machine') %}class="active"{% endif %}>Maszyny</a></li>

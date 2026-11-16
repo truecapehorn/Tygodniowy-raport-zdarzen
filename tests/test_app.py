@@ -845,7 +845,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn("scheduledModalCompleteForm.classList.toggle('u-display-none', status !== 'planned');", html)
         self.assertIn("scheduledModalUndoForm.classList.toggle('u-display-none', status !== 'done');", html)
         self.assertEqual(
-            html.count("onsubmit=\"return confirm('Czy na pewno usunąć to zaplanowane zdarzenie?"),
+            html.count("onsubmit=\"return confirm('Przenieść to zaplanowane zdarzenie do kosza?"),
             2,
         )
         self.assertIn('scheduledModalDeleteForm.action = `/scheduled/${id}/delete`', html)
@@ -949,7 +949,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertRegex(completed_page, r'action="/(?:scheduled|planowanie)/\d+/delete"')
         self.assertNotIn(">Szczegóły</button>", completed_page)
         self.assertEqual(
-            completed_page.count("onsubmit=\"return confirm('Czy na pewno usunąć to zaplanowane zdarzenie?"),
+            completed_page.count("onsubmit=\"return confirm('Przenieść to zaplanowane zdarzenie do kosza?"),
             2,
         )
 
