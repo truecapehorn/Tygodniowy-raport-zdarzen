@@ -376,6 +376,11 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn("Linia B", filter_page)
         self.assertIn("31-08-2026\n08:00", filter_page)
 
+        machine_keyword_response = self.client.get("/filter?description_terms=linia%20b")
+        machine_keyword_page = machine_keyword_response.get_data(as_text=True)
+        self.assertIn("Linia B", machine_keyword_page)
+        self.assertNotIn("Linia A</td>", machine_keyword_page)
+
         record_id = int(rows[1][0])
         record_filter_response = self.client.get(f"/filter?record_id={record_id}")
         record_filter_page = record_filter_response.get_data(as_text=True)
