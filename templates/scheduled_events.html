@@ -35,6 +35,7 @@
 {% macro scheduled_event_data(event) -%}
 data-scheduled-id="{{ event.id }}"
 data-status="{{ event.status }}"
+data-created-by="{{ event.created_by_username or '—' }}"
 data-machine="{{ event.name }}"
 data-machine-type="{{ event.machine_type }}"
 data-serial="{{ event.serial_number }}"
@@ -250,6 +251,7 @@ data-notes="{{ event.notes or '' }}"
                 <tr class="record-row scheduled-event-row" tabindex="0" aria-label="Otwórz szczegóły zdarzenia"
                     data-scheduled-id="{{ event.id }}"
                     data-status="{{ event.status }}"
+                    data-created-by="{{ event.created_by_username or '—' }}"
                     data-machine="{{ event.name }}"
                     data-machine-type="{{ event.machine_type }}"
                     data-serial="{{ event.serial_number }}"
@@ -536,6 +538,7 @@ function escapeScheduledHtml(value) {
 function openScheduledModal(row) {
     const id = row.dataset.scheduledId;
     const status = row.dataset.status || 'planned';
+    const createdBy = row.dataset.createdBy || '—';
     const machine = row.dataset.machine || '';
     const machineType = row.dataset.machineType || '';
     const serial = row.dataset.serial || '';
@@ -557,6 +560,7 @@ function openScheduledModal(row) {
         <div class="detail-item"><div class="dl">Typ</div><div class="dv">${escapeScheduledHtml(machineType)}</div></div>
         <div class="detail-item"><div class="dl">Numer seryjny</div><div class="dv">${escapeScheduledHtml(serial)}</div></div>
         <div class="detail-item"><div class="dl">Rodzaj zdarzenia</div><div class="dv">${escapeScheduledHtml(eventType)}</div></div>
+        <div class="detail-item"><div class="dl">Dodał użytkownik</div><div class="dv">${escapeScheduledHtml(createdBy)}</div></div>
         <div class="detail-item"><div class="dl">Planowana data</div><div class="dv">${escapeScheduledHtml(dateDisplay)}</div></div>
         <div class="detail-item"><div class="dl">Powtarzanie</div><div class="dv">${escapeScheduledHtml(repeatDisplay)}</div></div>
         <div class="detail-item full"><div class="dl">Opis</div><div class="dv">${escapeScheduledHtml(description)}</div></div>

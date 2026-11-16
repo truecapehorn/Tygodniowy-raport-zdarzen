@@ -2063,7 +2063,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/api/scheduled-events/<int:event_id>", methods=["GET", "PATCH", "DELETE"])
     def api_scheduled_event_detail(event_id: int):
         event = get_db().execute(
-            "SELECT se.*, m.name, m.machine_type, m.serial_number FROM scheduled_events se JOIN machines m ON m.id = se.machine_id WHERE se.id = ?",
+            "SELECT se.*, m.name, m.machine_type, m.serial_number, u.username AS created_by_username FROM scheduled_events se JOIN machines m ON m.id = se.machine_id LEFT JOIN users u ON u.id = se.created_by_user_id WHERE se.id = ?",
             (event_id,),
         ).fetchone()
         if event is None or not scheduled_event_is_visible_to_current_user(event):
@@ -2082,6 +2082,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "machine": event["name"],
                 "machine_type": event["machine_type"],
                 "serial_number": event["serial_number"],
+                "created_by_username": event["created_by_username"],
             })
         if request.method == "PATCH":
             if not app.config.get("TESTING") and not user_has_permission("can_edit_records"):
@@ -3833,9 +3834,10 @@ def next_scheduled_occurrence(
 def get_scheduled_events(status: str | None = None) -> list[sqlite3.Row]:
     db = get_db()
     query = """
-        SELECT se.*, m.name, m.machine_type, m.serial_number
+        SELECT se.*, m.name, m.machine_type, m.serial_number, u.username AS created_by_username
         FROM scheduled_events se
         JOIN machines m ON m.id = se.machine_id
+        LEFT JOIN users u ON u.id = se.created_by_user_id
         WHERE (se.event_type != 'Własne' OR se.created_by_user_id = ?)
     """
     user_id = current_user_id()
