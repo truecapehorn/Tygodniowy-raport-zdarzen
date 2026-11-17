@@ -166,6 +166,7 @@
                     <th>Opis</th>
                     <th>Przyczyna</th>
                     <th>Sposób naprawy</th>
+                    <th>Wykluczenie z prod.[h]</th>
                 </tr>
             </thead>
             <tbody id="history-body"></tbody>
@@ -285,6 +286,7 @@
                     <td><span class="record-summary">${esc(e.description)}</span></td>
                     <td class="text-muted"><span class="record-summary">${esc(e.cause)}</span></td>
                     <td class="text-muted"><span class="record-summary">${esc(e.repair_method)}</span></td>
+                    <td class="nowrap">${new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(Number(e.downtime_hours) || 0)} h</td>
                 </tr>`
             ).join('');
             historyBody.querySelectorAll('tr[data-id]').forEach(row => {

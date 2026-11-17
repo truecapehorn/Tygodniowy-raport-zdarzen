@@ -4648,10 +4648,13 @@ def list_previous_entries(machine_name: str, machine_type: str = "", serial_numb
         SELECT
             r.id,
             r.occurrence_at,
+            r.repaired_at,
             r.event_type,
             r.description,
             r.cause,
             r.repair_method,
+            r.downtime_hours,
+            r.downtime_override,
             r.replaced_parts,
             m.machine_type,
             m.serial_number
@@ -4672,6 +4675,7 @@ def list_previous_entries(machine_name: str, machine_type: str = "", serial_numb
         {
             "id": int(row["id"]),
             "occurrence_at": format_datetime(row["occurrence_at"]),
+            "downtime_hours": effective_downtime_hours(row),
             "event_type": row["event_type"],
             "description": row["description"],
             "cause": row["cause"] or "",

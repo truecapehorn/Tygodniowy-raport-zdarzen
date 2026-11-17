@@ -106,6 +106,7 @@
                     <th>Opis</th>
                     <th>Przyczyna</th>
                     <th>Sposób naprawy</th>
+                    <th>Wykluczenie z prod.[h]</th>
                     <th title="Załączniki"><svg class="icon-attachment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></th>
                 </tr>
             </thead>
@@ -120,12 +121,13 @@
                     <td><span class="record-summary">{{ (r.description or '') | truncate(400, true, '...', 0) }}</span></td>
                     <td class="text-muted"><span class="record-summary">{{ (r.cause or '') | truncate(400, true, '...', 0) }}</span></td>
                     <td class="text-muted"><span class="record-summary">{{ (r.repair_method or '') | truncate(400, true, '...', 0) }}</span></td>
+                    <td class="nowrap">{{ ('%.2f'|format(r.downtime_hours|float)).replace('.', ',') }} h</td>
                     <td class="nowrap u-text-align-center">
                         {% if r.attachment_count > 0 %}<span class="u-color-var-accent text-sm" title="{{ r.attachment_count }} plik(ów)"><svg class="icon-attachment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> {{ r.attachment_count }}</span>{% endif %}
                     </td>
                 </tr>
                 {% else %}
-                <tr class="empty-row"><td colspan="9">Brak wyników dla wybranych filtrów.</td></tr>
+                <tr class="empty-row"><td colspan="10">Brak wyników dla wybranych filtrów.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
