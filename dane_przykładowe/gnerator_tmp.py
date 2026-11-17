@@ -67,7 +67,7 @@ df['Wymienione części'] = random_fill(wymienione_czesci, df['Wymienione częś
 df['Osoby biorące udział w interwencji'] = random_fill(osoby, df['Osoby biorące udział w interwencji'])
 df['Uwagi'] = random_fill(uwagi, df['Uwagi'])
 
-df['Wykluczenie z produkcji [rob.godzina]'] = np.round(np.random.exponential(scale=0.5, size=n_rows), 2)
+df['Wykluczenie z prod.[h]'] = np.round(np.random.exponential(scale=0.5, size=n_rows), 2)
 df['Materiał własny PLN'] = np.random.choice([0.0, 50.0, 120.0, 250.0, 450.0], size=n_rows, p=[0.7, 0.15, 0.1, 0.03, 0.02])
 df['Części zamienne PLN'] = np.random.choice([0, 150, 300, 600, 1200, 2500], size=n_rows, p=[0.6, 0.2, 0.1, 0.05, 0.03, 0.02])
 df['Serwis PLN'] = np.random.choice([0.0, 500.0, 1200.0, 3000.0], size=n_rows, p=[0.8, 0.1, 0.07, 0.03])

@@ -1,6 +1,6 @@
-// Czas aktywnej naprawy [h]: domyślnie liczony z różnicy między datą wystąpienia
+// Wykluczenie z prod.[h]: domyślnie liczony z różnicy między datą wystąpienia
 // a datą naprawienia, ale użytkownik może wpisać własną wartość.
-// Pole oznaczone atrybutem data-repair-hours; data-auto="1" = wartość podąża za datami.
+// Pole oznaczone atrybutem data-downtime-hours; data-auto="1" = wartość podąża za datami.
 (() => {
     const SCOPE = '#modal-edit, #main-form';
 
@@ -24,7 +24,7 @@
     function fields(scope) {
         const occ = scope.querySelector('#ef-occ, [name="occurrence_at"]');
         const rep = scope.querySelector('#ef-rep, [name="repaired_at"]');
-        const hours = scope.querySelector('[data-repair-hours]');
+        const hours = scope.querySelector('[data-downtime-hours]');
         return occ && rep && hours ? { occ, rep, hours } : null;
     }
 
@@ -53,7 +53,7 @@
 
     document.addEventListener('input', event => {
         const el = event.target;
-        if (el.matches && el.matches('[data-repair-hours]')) {
+        if (el.matches && el.matches('[data-downtime-hours]')) {
             const f = fields(el.closest(SCOPE) || document);
             if (f) el.dataset.auto = el.value.trim() === '' || sameNumber(el.value, calculated(f)) ? '1' : '0';
             return;
@@ -62,7 +62,7 @@
     });
     document.addEventListener('change', event => {
         const el = event.target;
-        if (el.matches && el.matches('[data-repair-hours]') && el.value.trim() === '') {
+        if (el.matches && el.matches('[data-downtime-hours]') && el.value.trim() === '') {
             el.dataset.auto = '1';
             refresh(el.closest(SCOPE) || document);
             return;
@@ -71,7 +71,7 @@
     });
 
     function initStatic() {
-        document.querySelectorAll('#main-form [data-repair-hours]').forEach(hours => {
+        document.querySelectorAll('#main-form [data-downtime-hours]').forEach(hours => {
             const f = fields(hours.closest('#main-form'));
             if (!f) return;
             hours.dataset.auto = hours.value.trim() === '' || sameNumber(hours.value, calculated(f)) ? '1' : '0';
@@ -81,5 +81,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initStatic);
     else initStatic();
 
-    window.RepairHours = { diffHours };
+    window.DowntimeHours = { diffHours };
 })();

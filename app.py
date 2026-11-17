@@ -209,8 +209,7 @@ EXPORT_COLUMNS = [
     "Data wystąpienia",
     "Data naprawienia/ interwencji",
     "MTG maszyny",
-    "Wykluczenie z produkcji [rob.godzina]",
-    "Czas aktywnej naprawy [h]",
+    "Wykluczenie z prod.[h]",
     "Praco chłonność [80PLN/h]",
     "Materiał własny PLN",
     "Części zamienne PLN",
@@ -240,9 +239,9 @@ HEADER_ALIASES = {
     "data naprawienia interwencji": "Data naprawienia/ interwencji",
     "data naprawienia": "Data naprawienia/ interwencji",
     "mtg maszyny": "MTG maszyny",
-    "wykluczenie z produkcji robgodzina": "Wykluczenie z produkcji [rob.godzina]",
-    "czas aktywnej naprawy h": "Czas aktywnej naprawy [h]",
-    "czas aktywnej naprawy": "Czas aktywnej naprawy [h]",
+    "wykluczenie z produkcji robgodzina": "Wykluczenie z prod.[h]",
+    "wykluczenie z prod h": "Wykluczenie z prod.[h]",
+    "wykluczenie z prod": "Wykluczenie z prod.[h]",
     "pracochlonnosc 80plnh": "Praco chłonność [80PLN/h]",
     "pracochlonnosc": "Praco chłonność [80PLN/h]",
     "praco chlonnosc 80plnh": "Praco chłonność [80PLN/h]",
@@ -331,7 +330,7 @@ CREATE TABLE IF NOT EXISTS repair_records (
     repaired_at TEXT,
     machine_mtg TEXT,
     downtime_hours REAL NOT NULL DEFAULT 0,
-    repair_hours REAL,
+    downtime_override REAL,
     labor_cost REAL NOT NULL DEFAULT 0,
     material_cost REAL NOT NULL DEFAULT 0,
     spare_parts_cost REAL NOT NULL DEFAULT 0,
@@ -835,31 +834,30 @@ def calculate_downtime_hours(occurrence_at: datetime, repaired_at: datetime | No
     return round((repaired_at - occurrence_at).total_seconds() / 3600, 2)
 
 
-def parse_repair_hours(value: Any, downtime_hours: float) -> float | None:
-    """Return the manually entered active repair time, or ``None`` for "automatic".
-
-    ``None`` means the record uses the time between occurrence and repair date
-    (``downtime_hours``). An empty value, or one equal to the calculated difference,
-    is stored as ``None`` so the automatic value keeps following the dates.
-    """
+def parse_downtime_override(value: Any, calculated_hours: float) -> float | None:
+    """Return a manual exclusion duration, or None when it should follow the dates."""
     if value in (None, ""):
         return None
     try:
         hours = as_float(value)
     except ValueError:
-        raise ValueError("Czas aktywnej naprawy musi być liczbą.") from None
+        raise ValueError("Wykluczenie z produkcji musi być liczbą.") from None
     if hours < 0:
-        raise ValueError("Czas aktywnej naprawy nie może być ujemny.")
+        raise ValueError("Wykluczenie z produkcji nie może być ujemne.")
     hours = round(hours, 2)
-    if abs(hours - downtime_hours) < 0.005:
+    if abs(hours - calculated_hours) < 0.005:
         return None
     return hours
 
 
-def effective_repair_hours(row: Any) -> float:
-    """Active repair time of a record: manual value, otherwise the calculated difference."""
-    repair_hours = row["repair_hours"]
-    return float(row["downtime_hours"] if repair_hours is None else repair_hours)
+def effective_downtime_hours(row: Any) -> float:
+    """Exclusion duration: manual override, otherwise the date difference."""
+    override = row["downtime_override"]
+    if override is not None:
+        return float(override)
+    occurrence_at = parse_datetime(row["occurrence_at"])
+    repaired_at = parse_datetime(row["repaired_at"])
+    return calculate_downtime_hours(occurrence_at, repaired_at) if occurrence_at else 0.0
 
 
 class _QueueZipWriter:
@@ -2625,8 +2623,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     field_errors["occurrence_at"] = form_error
                 elif "Data naprawienia" in form_error:
                     field_errors["repaired_at"] = form_error
-                elif "Czas aktywnej naprawy" in form_error:
-                    field_errors["repair_hours"] = form_error
+                elif "Wykluczenie z produkcji" in form_error:
+                    field_errors["downtime_hours"] = form_error
                 elif "Maszyna, typ i numer" in form_error:
                     for field_name in ("machine_name", "machine_type", "serial_number"):
                         field_errors[field_name] = form_error
@@ -2736,7 +2734,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     format_datetime(record["repaired_at"]),
                     record["machine_mtg"],
                     record["downtime_hours"],
-                    effective_repair_hours(record),
                     record["labor_cost"],
                     record["material_cost"],
                     record["spare_parts_cost"],
@@ -2781,7 +2778,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 record["description"], record["cause"], record["repair_method"], record["replaced_parts"],
                 record["participants"], format_datetime(record["occurrence_at"]),
                 format_datetime(record["repaired_at"]), record["machine_mtg"], record["downtime_hours"],
-                effective_repair_hours(record), record["labor_cost"], record["material_cost"], record["spare_parts_cost"],
+                record["labor_cost"], record["material_cost"], record["spare_parts_cost"],
                 record["service_cost"], record["total_cost"], record["notes"],
             ])
         workbook_output = io.BytesIO()
@@ -2955,7 +2952,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not row:
             return jsonify({"error": "Rekord nie istnieje."}), 404
         record = dict(row)
-        record["repair_hours_effective"] = effective_repair_hours(row)
+        record["downtime_hours"] = effective_downtime_hours(row)
+        record["downtime_override"] = row["downtime_override"]
         attachments = db.execute(
             "SELECT id, filename, original_name, content_type FROM attachments WHERE record_id = ? ORDER BY created_at",
             (record_id,),
@@ -3066,21 +3064,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         ]))
 
         # --- pasek kluczowych liczb ---
-        downtime = pdf_duration(record["downtime_hours"])
-        downtime_html = f"{pdf_number(record['downtime_hours'])}&nbsp;h"
+        downtime_value = effective_downtime_hours(record)
+        downtime = pdf_duration(downtime_value)
+        downtime_html = f"{pdf_number(downtime_value)}&nbsp;h"
         if downtime:
             downtime_html += f' <font size="8" name="{font_name}" color="#667085">({downtime})</font>'
-        repair_hours = effective_repair_hours(record)
-        repair = pdf_duration(repair_hours)
-        repair_html = f"{pdf_number(repair_hours)}&nbsp;h"
-        if repair:
-            repair_html += f' <font size="8" name="{font_name}" color="#667085">({repair})</font>'
         figures = Table(
             [[key_figure("Wystąpienie", text(format_datetime(record["occurrence_at"]))),
               key_figure("Naprawiono", text(format_datetime(record["repaired_at"]))),
-              key_figure("Wyłączenie z produkcji", downtime_html),
-              key_figure("Czas aktywnej naprawy", repair_html)]],
-            colWidths=[content_width / 4] * 4,
+              key_figure("Wyłączenie z produkcji", downtime_html)]],
+            colWidths=[content_width / 3] * 3,
         )
         figures.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), tint),
@@ -3449,7 +3442,7 @@ def init_db() -> None:
     except sqlite3.OperationalError:
         pass  # Column already exists
     try:
-        db.execute("ALTER TABLE repair_records ADD COLUMN repair_hours REAL")
+        db.execute("ALTER TABLE repair_records ADD COLUMN downtime_override REAL")
     except sqlite3.OperationalError:
         pass  # Column already exists
     duplicate_serials = db.execute(
@@ -3872,7 +3865,8 @@ def save_record(form: dict[str, Any]) -> int:
     record_year, record_week, _ = occurrence_at.isocalendar()
     machine_id = get_or_create_machine(*machine_key_from_form(form))
     downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at)
-    repair_hours = parse_repair_hours(form.get("repair_hours"), downtime_hours)
+    downtime_override = parse_downtime_override(form.get("downtime_hours"), downtime_hours)
+    downtime_hours = downtime_hours if downtime_override is None else downtime_override
     labor_cost = as_float(form.get("labor_cost"))
     material_cost = as_float(form.get("material_cost"))
     spare_parts_cost = as_float(form.get("spare_parts_cost"))
@@ -3884,7 +3878,7 @@ def save_record(form: dict[str, Any]) -> int:
         INSERT INTO repair_records(
             record_year, record_week, week_sequence, machine_id, event_type,
             description, cause, repair_method, replaced_parts, participants, occurrence_at,
-            repaired_at, machine_mtg, downtime_hours, repair_hours, labor_cost, material_cost,
+            repaired_at, machine_mtg, downtime_hours, downtime_override, labor_cost, material_cost,
             spare_parts_cost, service_cost, total_cost, notes, created_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -3904,7 +3898,7 @@ def save_record(form: dict[str, Any]) -> int:
             repaired_at.isoformat(sep=" ", timespec="minutes") if repaired_at else None,
             str(form.get("machine_mtg", "")).strip(),
             downtime_hours,
-            repair_hours,
+            downtime_override,
             labor_cost,
             material_cost,
             spare_parts_cost,
@@ -4456,7 +4450,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     for row in db.execute(
         """
         SELECT r.id, r.machine_id, r.event_type, r.occurrence_at, r.repaired_at, r.downtime_hours,
-               COALESCE(r.repair_hours, r.downtime_hours) AS repair_hours,
+               r.downtime_override,
                r.material_cost, r.spare_parts_cost, r.service_cost, r.total_cost,
                m.name AS machine_name, m.machine_type, m.serial_number
         FROM repair_records r JOIN machines m ON m.id = r.machine_id
@@ -4466,6 +4460,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         item = dict(row)
         item["occurrence_at"] = parse_datetime(row["occurrence_at"])
         item["repaired_at"] = parse_datetime(row["repaired_at"])
+        item["downtime_hours"] = effective_downtime_hours(row)
         records.append(item)
     scheduled = []
     for row in db.execute(
@@ -4696,8 +4691,9 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
         str(data.get("machine_type", "")).strip(),
         str(data.get("serial_number", "")).strip(),
     )
-    downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at)
-    repair_hours = parse_repair_hours(data.get("repair_hours"), downtime_hours)
+    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at)
+    downtime_override = parse_downtime_override(data.get("downtime_hours"), calculated_hours)
+    downtime_hours = calculated_hours if downtime_override is None else downtime_override
     labor_cost = as_float(data.get("labor_cost"))
     material_cost = as_float(data.get("material_cost"))
     spare_parts_cost = as_float(data.get("spare_parts_cost"))
@@ -4710,7 +4706,7 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
         UPDATE repair_records SET
             machine_id = ?, event_type = ?, description = ?, cause = ?,
             repair_method = ?, replaced_parts = ?, participants = ?, occurrence_at = ?,
-            repaired_at = ?, machine_mtg = ?, downtime_hours = ?, repair_hours = ?,
+            repaired_at = ?, machine_mtg = ?, downtime_hours = ?, downtime_override = ?,
             labor_cost = ?, material_cost = ?, spare_parts_cost = ?,
             service_cost = ?, total_cost = ?, notes = ?
         WHERE id = ?
@@ -4727,7 +4723,7 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
             repaired_at.isoformat(sep=" ", timespec="minutes") if repaired_at else None,
             str(data.get("machine_mtg", "")).strip(),
             downtime_hours,
-            repair_hours,
+            downtime_override,
             labor_cost,
             material_cost,
             spare_parts_cost,
@@ -4916,7 +4912,7 @@ def _process_import_rows(
             "occurrence_at": occurrence_at,
             "repaired_at": parse_datetime(row_value(values, header_map, "Data naprawienia/ interwencji", None)),
             "machine_mtg": row_value(values, header_map, "MTG maszyny", "") or "",
-            "repair_hours": row_value(values, header_map, "Czas aktywnej naprawy [h]", None),
+            "downtime_hours": row_value(values, header_map, "Wykluczenie z prod.[h]", None),
             "labor_cost": row_value(values, header_map, "Praco chłonność [80PLN/h]", 0) or 0,
             "material_cost": row_value(values, header_map, "Materiał własny PLN", 0) or 0,
             "spare_parts_cost": row_value(values, header_map, "Części zamienne PLN", 0) or 0,
@@ -4951,11 +4947,12 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
         str(record.get("machine_type", "")).strip(),
         str(record.get("serial_number", "")).strip(),
     )
-    downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at)
+    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at)
     try:
-        repair_hours = parse_repair_hours(record.get("repair_hours"), downtime_hours)
+        downtime_override = parse_downtime_override(record.get("downtime_hours"), calculated_hours)
     except ValueError:
-        repair_hours = None  # nieczytelna wartość w pliku: zostaje czas liczony z dat
+        downtime_override = None  # nieczytelna wartość w pliku: zostaje czas liczony z dat
+    downtime_hours = calculated_hours if downtime_override is None else downtime_override
     labor_cost = as_float(record.get("labor_cost"))
     material_cost = as_float(record.get("material_cost"))
     spare_parts_cost = as_float(record.get("spare_parts_cost"))
@@ -4982,14 +4979,14 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
           AND COALESCE(participants, '') = ? AND COALESCE(repaired_at, '') = ?
           AND COALESCE(machine_mtg, '') = ? AND COALESCE(notes, '') = ?
           AND labor_cost = ? AND material_cost = ? AND spare_parts_cost = ?
-          AND service_cost = ? AND COALESCE(repair_hours, -1) = ?
+          AND service_cost = ? AND COALESCE(downtime_override, -1) = ?
         LIMIT 1
         """,
         (
             machine_id, occurrence_value, event_type, description, cause,
             repair_method, replaced_parts, participants or "", repaired_value or "",
             machine_mtg, notes or "", labor_cost, material_cost, spare_parts_cost,
-            service_cost, -1 if repair_hours is None else repair_hours,
+            service_cost, -1 if downtime_override is None else downtime_override,
         ),
     ).fetchone()
     if duplicate:
@@ -5000,7 +4997,7 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
         INSERT INTO repair_records(
             record_year, record_week, week_sequence, machine_id, event_type,
             description, cause, repair_method, replaced_parts, participants, occurrence_at,
-            repaired_at, machine_mtg, downtime_hours, repair_hours, labor_cost, material_cost,
+            repaired_at, machine_mtg, downtime_hours, downtime_override, labor_cost, material_cost,
             spare_parts_cost, service_cost, total_cost, notes, created_at
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -5020,7 +5017,7 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
             repaired_value,
             machine_mtg,
             downtime_hours,
-            repair_hours,
+            downtime_override,
             labor_cost,
             material_cost,
             spare_parts_cost,

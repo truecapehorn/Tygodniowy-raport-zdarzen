@@ -196,7 +196,7 @@ i kafelki strony głównej nadal uwzględniają wszystkie maszyny.
 | --- | --- |
 | Awarie | liczba rekordów o rodzaju zdarzenia **Awaria** |
 | Przestoje awaryjne | suma czasu wykluczenia z produkcji tych awarii (w godzinach); awaria bez daty naprawy liczy się jako 0 h |
-| MTTR | średni czas naprawy: przestój podzielony przez liczbę awarii z datą naprawy |
+| MTTR | średni czas wykluczenia z produkcji podzielony przez liczbę awarii z datą naprawy |
 | MTBF | średni czas od końca jednej awarii do początku następnej tej samej maszyny; liczony w czasie kalendarzowym (z przerwami w pracy maszyny), więc jest górnym oszacowaniem |
 | Koszty łącznie, koszt jednej awarii | suma kosztów netto wszystkich zdarzeń; koszt awarii podzielony przez ich liczbę |
 | Udział awarii w zdarzeniach | awarie podzielone przez wszystkie zdarzenia w okresie |
