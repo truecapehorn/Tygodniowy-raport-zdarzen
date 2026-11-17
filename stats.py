@@ -7,8 +7,11 @@ metric can be unit tested without a database.
 Definitions used by the panel
 -----------------------------
 * Failure      - a record whose ``event_type`` is ``Awaria``.
-* Downtime     - ``downtime_hours`` of failures (open failures count as 0 h).
-* MTTR         - mean downtime of *closed* failures (those with ``repaired_at``).
+* Downtime     - ``downtime_hours`` of failures (open failures count as 0 h): the whole
+                 time between occurrence and repair, including waiting for parts/decisions.
+* MTTR         - mean *active repair time* of *closed* failures (those with ``repaired_at``).
+                 Active repair time is ``repair_hours`` (entered manually) and falls back to
+                 ``downtime_hours`` when it was not provided.
 * MTBF         - mean calendar time between the end of one failure and the start of
                  the next failure of the same machine (intervals ending in the period).
                  Calendar time includes idle periods, so the value is an upper estimate.
@@ -41,6 +44,12 @@ KPI_DEFINITIONS = (
     ("failure_share_pct", "Udział awarii w zdarzeniach", "percent", "lower"),
     ("plan_compliance_pct", "Realizacja planu", "percent", "higher"),
 )
+
+
+def _repair_hours(item: dict[str, Any]) -> float:
+    """Active repair time of a record; ``downtime_hours`` when it was not entered separately."""
+    value = item.get("repair_hours")
+    return _number(item["downtime_hours"] if value is None else value)
 
 
 def _number(value: Any) -> float:
@@ -205,7 +214,7 @@ def period_metrics(
     return {
         "failures": float(len(failures)),
         "downtime_h": sum(_number(item["downtime_hours"]) for item in failures),
-        "mttr_h": _mean([_number(item["downtime_hours"]) for item in closed]),
+        "mttr_h": _mean([_repair_hours(item) for item in closed]),
         "mttr_n": len(closed),
         "mtbf_h": _mean(period_intervals),
         "mtbf_n": len(period_intervals),
@@ -259,7 +268,8 @@ def compute_stats(
     """Build the whole payload of the statistics panel.
 
     ``records``: dicts with machine_id, machine_name, machine_type, serial_number, event_type,
-    occurrence_at, repaired_at (datetime | None), downtime_hours and the four cost columns + total_cost.
+    occurrence_at, repaired_at (datetime | None), downtime_hours, optional repair_hours (active
+    repair time, used for MTTR) and the four cost columns + total_cost.
     ``scheduled``: dicts with machine_id, machine_name, machine_type, event_type, description,
     planned_at (datetime) and status (``planned`` / ``done``).
     """
@@ -337,7 +347,7 @@ def compute_stats(
             row["downtime_h"] += _number(item["downtime_hours"])
             if item.get("repaired_at"):
                 row["closed"] += 1
-                row["closed_downtime_h"] += _number(item["downtime_hours"])
+                row["closed_downtime_h"] += _repair_hours(item)
             occurred = item["occurrence_at"].isoformat(timespec="minutes")
             if row["last_failure"] is None or occurred > row["last_failure"]:
                 row["last_failure"] = occurred

@@ -246,7 +246,8 @@ function renderCalendarRecord(record) {
         ['OSOBY BIORĄCE UDZIAŁ W INTERWENCJI', record.participants, true], ['UWAGI', record.notes, true],
         ['PRACOCHŁONNOŚĆ [H]', record.labor_cost, false], ['MATERIAŁ PLN', record.material_cost, false],
         ['CZĘŚCI ZAMIENNE PLN', record.spare_parts_cost, false], ['SERWIS PLN', record.service_cost, false],
-        ['KOSZT NETTO PLN', record.total_cost, false], ['WYKLUCZENIE Z PROD. [H]', record.downtime_hours, false]
+        ['KOSZT NETTO PLN', record.total_cost, false], ['WYKLUCZENIE Z PROD. [H]', record.downtime_hours, false],
+        ['CZAS AKTYWNEJ NAPRAWY [H]', record.repair_hours_effective, false]
     ];
     let html = '<div class="detail-grid">';
     for (const [label, value, full] of fields) {
