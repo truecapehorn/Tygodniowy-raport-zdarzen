@@ -153,27 +153,6 @@
     <a href="{{ url_for('index') }}" class="btn btn-outline">Anuluj</a>
 </div>
 
-<div class="card u-display-none" id="history-panel">
-    <div class="card-title">Historia maszyny <span id="history-count" class="count-badge u-display-none"></span></div>
-    <div class="table-wrap u-max-height-400px u-overflow-auto">
-        <table>
-            <thead class="u-position-sticky u-top-0 u-z-index-1">
-                <tr>
-                    <th>Nr</th>
-                    <th>Data wystąpienia</th>
-                    <th>Typ / Numer</th>
-                    <th>Zdarzenie</th>
-                    <th>Opis</th>
-                    <th>Przyczyna</th>
-                    <th>Sposób naprawy</th>
-                    <th title="Wykluczenie z produkcji w godzinach">GODZ.</th>
-                </tr>
-            </thead>
-            <tbody id="history-body"></tbody>
-        </table>
-    </div>
-</div>
-
 <!-- static file input reused by the edit popup -->
 <input type="file" id="edit-file-input" multiple
        accept="image/*,.pdf,.doc,.docx,.txt,.xls,.xlsx,.csv,.zip,.rar"
@@ -242,24 +221,12 @@
     const serialInput  = document.getElementById("serial_number");
     const typeList     = document.getElementById("type-list");
     const serialList   = document.getElementById("serial-list");
-    const historyPanel = document.getElementById("history-panel");
-    const historyBody  = document.getElementById("history-body");
-    const historyCount = document.getElementById("history-count");
 
     function fillDatalist(target, values) {
         target.innerHTML = values.map(v => `<option value="${v}">`).join('');
     }
 
     function esc(s) { return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-    function badgeClass(et) {
-        const e = (et || "").toLowerCase();
-        if (e === "awaria")       return "badge-awaria";
-        if (e.includes("przegl")) return "badge-przeglad";
-        if (e === "modernizacja") return "badge-modernizacja";
-        if (e === "interwencja")  return "badge-interwencja";
-        return "badge-inne";
-    }
 
     async function refreshMachineData() {
         const params = new URLSearchParams({
@@ -271,28 +238,6 @@
         const data = await resp.json();
         fillDatalist(typeList,   data.types           || []);
         fillDatalist(serialList, data.serial_numbers  || []);
-        const allFilled = machineInput.value.trim() && typeInput.value.trim() && serialInput.value.trim();
-        const entries = allFilled ? (data.previous_entries || []) : [];
-        historyPanel.style.display = entries.length ? '' : 'none';
-        if (entries.length) {
-            historyCount.textContent = entries.length;
-            historyCount.style.display = '';
-            historyBody.innerHTML = entries.map(e =>
-                `<tr class="record-row u-cursor-pointer" data-id="${e.id}">
-                    <td class="td-id">${e.id}</td>
-                    <td class="u-white-space-pre-line">${esc(formatDateTime(e.occurrence_at))}</td>
-                    <td class="text-muted">${esc(e.machine_type)}<br>${esc(e.serial_number)}</td>
-                    <td><span class="badge ${badgeClass(e.event_type)}">${esc(e.event_type)}</span></td>
-                    <td><span class="record-summary">${esc(e.description)}</span></td>
-                    <td class="text-muted"><span class="record-summary">${esc(e.cause)}</span></td>
-                    <td class="text-muted"><span class="record-summary">${esc(e.repair_method)}</span></td>
-                    <td class="nowrap">${new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(Number(e.downtime_hours) || 0)} h</td>
-                </tr>`
-            ).join('');
-            historyBody.querySelectorAll('tr[data-id]').forEach(row => {
-                row.addEventListener('click', () => openRecord(row.dataset.id));
-            });
-        }
     }
 
     machineInput.addEventListener("change", refreshMachineData);
