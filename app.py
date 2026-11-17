@@ -834,6 +834,11 @@ def calculate_downtime_hours(occurrence_at: datetime, repaired_at: datetime | No
     return round((repaired_at - occurrence_at).total_seconds() / 3600, 2)
 
 
+def validate_record_dates(occurrence_at: datetime, repaired_at: datetime | None) -> None:
+    if repaired_at and repaired_at < occurrence_at:
+        raise ValueError("Data naprawienia nie może być wcześniejsza niż data wystąpienia.")
+
+
 def parse_downtime_override(value: Any, calculated_hours: float) -> float | None:
     """Return a manual exclusion duration, or None when it should follow the dates."""
     if value in (None, ""):
@@ -3862,6 +3867,7 @@ def save_record(form: dict[str, Any]) -> int:
     if not occurrence_at:
         raise ValueError("Data wystąpienia jest wymagana.")
     repaired_at = parse_datetime(form.get("repaired_at"))
+    validate_record_dates(occurrence_at, repaired_at)
     record_year, record_week, _ = occurrence_at.isocalendar()
     machine_id = get_or_create_machine(*machine_key_from_form(form))
     downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at)
@@ -4686,6 +4692,7 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
     if not occurrence_at:
         raise ValueError("Data wystąpienia jest wymagana.")
     repaired_at = parse_datetime(data.get("repaired_at"))
+    validate_record_dates(occurrence_at, repaired_at)
     machine_id = get_or_create_machine(
         str(data.get("machine_name", "")).strip(),
         str(data.get("machine_type", "")).strip(),
@@ -4941,6 +4948,7 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
     repaired_at = record.get("repaired_at")
     if not isinstance(occurrence_at, datetime):
         raise ValueError("Nieprawidłowa data wystąpienia w imporcie.")
+    validate_record_dates(occurrence_at, repaired_at)
     record_year, record_week, _ = occurrence_at.isocalendar()
     machine_id = get_or_create_machine(
         str(record.get("machine_name", "")).strip(),

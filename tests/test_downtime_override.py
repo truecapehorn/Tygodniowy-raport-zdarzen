@@ -54,6 +54,20 @@ class DowntimeOverrideTests(unittest.TestCase):
         self.assertEqual(record["downtime_hours"], 140.78)
         self.assertIsNone(record["downtime_override"])
 
+    def test_duration_under_one_hour_keeps_fractional_hours(self):
+        record = self.api(self.create(
+            occurrence_at="2026-10-20T10:30", repaired_at="2026-10-20T11:00",
+        ))
+        self.assertEqual(record["downtime_hours"], 0.5)
+
+    def test_repair_date_before_occurrence_is_rejected(self):
+        record_id = self.create()
+        response = self.client.patch(f"/api/record/{record_id}", json=form(
+            occurrence_at="2026-11-12T10:30", repaired_at="2026-11-10T10:50",
+        ))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Data naprawienia nie może być wcześniejsza", response.get_json()["error"])
+
     def test_manual_value_adjusts_downtime(self):
         record = self.api(self.create(downtime_hours="1"))
         self.assertEqual(record["downtime_hours"], 1.0)
