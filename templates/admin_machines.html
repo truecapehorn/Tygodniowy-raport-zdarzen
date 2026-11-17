@@ -19,7 +19,9 @@
                     <th aria-sort="none"><button type="button" class="machine-sort-button">NUMER SERYJNY <span aria-hidden="true">↕</span></button></th>
                     <th aria-sort="none"><button type="button" class="machine-sort-button">RODZAJ <span aria-hidden="true">↕</span></button></th>
                     <th aria-sort="none"><button type="button" class="machine-sort-button">POWIĄZANE WPISY <span aria-hidden="true">↕</span></button></th>
+                    {% if can_manage_machines %}
                     <th aria-sort="none"><button type="button" class="machine-sort-button">KPI <span aria-hidden="true">↕</span></button></th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -46,10 +48,12 @@
                     <td>{{ machine.serial_number }}</td>
                     <td>{{ machine.machine_category or '—' }}</td>
                     <td>{{ machine.record_count }}</td>
+                    {% if can_manage_machines %}
                     <td>{% if machine.include_in_stats %}<span class="machine-stats-badge is-on">Tak</span>{% else %}<span class="machine-stats-badge is-off">Nie</span>{% endif %}</td>
+                    {% endif %}
                 </tr>
                 {% else %}
-                <tr class="empty-row"><td colspan="6">Brak maszyn w bazie.</td></tr>
+                <tr class="empty-row"><td colspan="{{ 6 if can_manage_machines else 5 }}">Brak maszyn w bazie.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

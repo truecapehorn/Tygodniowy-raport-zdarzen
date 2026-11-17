@@ -146,6 +146,24 @@ class MachineStatsFlagTests(unittest.TestCase):
         self.assertIn('data-include-in-stats="0"', page)
         self.assertIn('name="include_in_stats"', page)
 
+    def test_machine_list_hides_kpi_column_for_non_admins(self):
+        self.create_machine("Prasa", "P-1")
+        with self.app.app_context():
+            user_id = get_db().execute(
+                "INSERT INTO users(username, password_hash, can_create_records, created_at, updated_at) "
+                "VALUES ('operator', 'x', 1, '2026-01-01', '2026-01-01')"
+            ).lastrowid
+            get_db().commit()
+        with self.client.session_transaction() as session:
+            session["role"] = "user"
+            session["username"] = "operator"
+            session["user_id"] = user_id
+
+        page = self.client.get("/admin/machines").get_data(as_text=True)
+
+        self.assertNotIn("KPI <span aria-hidden", page)
+        self.assertNotIn("machine-stats-badge", page)
+
     # ---- statistics --------------------------------------------------------------------
 
     def test_excluded_machine_is_left_out_of_statistics(self):
