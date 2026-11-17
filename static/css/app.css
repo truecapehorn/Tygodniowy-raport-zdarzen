@@ -556,17 +556,21 @@
         .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }
         table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
         .records-table { table-layout: fixed; min-width: 1200px; }
-        .records-table th:nth-child(1), .records-table td:nth-child(1) { width: 5%; }
+        .records-table th:nth-child(1), .records-table td:nth-child(1) { width: 7%; padding-right: 2rem; }
         .records-table th:nth-child(2), .records-table td:nth-child(2) { width: 9%; }
         .records-table th:nth-child(3), .records-table td:nth-child(3) { width: 10%; }
         .records-table th:nth-child(4), .records-table td:nth-child(4) { width: 9%; }
         .records-table th:nth-child(5), .records-table td:nth-child(5) { width: 8%; }
-        .records-table th:nth-child(6), .records-table td:nth-child(6) { width: 18%; }
-        .records-table th:nth-child(7), .records-table td:nth-child(7) { width: 16%; }
-        .records-table th:nth-child(8), .records-table td:nth-child(8) { width: 18%; }
+        .records-table th:nth-child(6), .records-table td:nth-child(6) { width: 17%; }
+        .records-table th:nth-child(7), .records-table td:nth-child(7) { width: 15%; }
+        .records-table th:nth-child(8), .records-table td:nth-child(8) { width: 17%; }
         .records-table th:nth-child(9), .records-table td:nth-child(9) { width: 4%; }
         .records-table th:nth-child(10), .records-table td:nth-child(10) { width: 3%; }
         .records-table td:nth-child(6), .records-table td:nth-child(7), .records-table td:nth-child(8) { max-width: none; }
+        .records-table--home th:nth-child(6), .records-table--home td:nth-child(6) { width: 18%; }
+        .records-table--home th:nth-child(7), .records-table--home td:nth-child(7) { width: 16%; }
+        .records-table--home th:nth-child(8), .records-table--home td:nth-child(8) { width: 20%; }
+        .records-table--home th:nth-child(9), .records-table--home td:nth-child(9) { width: 3%; }
         thead {
             position: sticky;
             top: 0;

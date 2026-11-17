@@ -66,7 +66,7 @@
         </span>
     </div>
     <div class="table-wrap">
-        <table class="records-table">
+        <table class="records-table records-table--home">
             <thead>
                 <tr>
                     <th>Nr</th>
@@ -77,13 +77,12 @@
                     <th>Opis</th>
                     <th>Przyczyna</th>
                     <th>Sposób naprawy</th>
-                    <th title="Wykluczenie z produkcji w godzinach">GODZ.</th>
                     <th title="Załączniki"><svg class="icon-attachment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></th>
                 </tr>
             </thead>
             <tbody>
                 {% for group in latest_record_groups %}
-                <tr class="record-group-row"><th colspan="10" scope="rowgroup">{{ group.label }}</th></tr>
+                <tr class="record-group-row"><th colspan="9" scope="rowgroup">{{ group.label }}</th></tr>
                 {% for r in group.records %}
                 <tr class="record-row{% if r.event_type|lower == 'awaria' %} event-row-awaria{% elif 'przegl' in r.event_type|lower %} event-row-przeglad{% elif r.event_type|lower == 'modernizacja' %} event-row-modernizacja{% elif r.event_type|lower == 'interwencja' %} event-row-interwencja{% else %} event-row-inne{% endif %}" data-id="{{ r.id }}" data-downtime="{{ r.downtime_hours }}" data-cost="{{ r.total_cost }}" data-event-type="{{ r.event_type }}" data-year="{{ r.record_year }}" data-week="{{ r.record_week }}">
                     <td class="td-id">{{ r.id }}<br><span class="td-week">{{ r.record_year }}/W{{ r.record_week }}/{{ r.week_sequence }}</span></td>
@@ -94,14 +93,13 @@
                     <td><span class="record-summary">{{ (r.description or '') | truncate(400, true, '...', 0) }}</span></td>
                     <td class="text-muted"><span class="record-summary">{{ (r.cause or '') | truncate(400, true, '...', 0) }}</span></td>
                     <td class="text-muted"><span class="record-summary">{{ (r.repair_method or '') | truncate(400, true, '...', 0) }}</span></td>
-                    <td class="nowrap">{{ ('%.2f'|format(r.downtime_hours|float)).replace('.', ',') }} h</td>
                     <td class="nowrap u-text-align-center">
                         {% if r.attachment_count > 0 %}<span class="u-color-var-accent text-sm" title="{{ r.attachment_count }} plik(ów)"><svg class="icon-attachment" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg> {{ r.attachment_count }}</span>{% endif %}
                     </td>
                 </tr>
                 {% endfor %}
                 {% else %}
-                <tr class="empty-row"><td colspan="10">Brak rekordów. <a href="{{ url_for('new_record') }}">Dodaj pierwszy rekord →</a></td></tr>
+                <tr class="empty-row"><td colspan="9">Brak rekordów. <a href="{{ url_for('new_record') }}">Dodaj pierwszy rekord →</a></td></tr>
                 {% endfor %}
             </tbody>
         </table>
