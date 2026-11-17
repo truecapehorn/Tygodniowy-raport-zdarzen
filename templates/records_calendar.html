@@ -414,7 +414,7 @@ document.addEventListener('paste', event => {
     }
 });
 async function deleteCalendarAttachment(attachmentId) {
-    if (!confirm('Usunąć ten załącznik? Operacja jest nieodwracalna.')) return;
+    if (!confirm('Przenieść ten załącznik do kosza? Administrator będzie mógł go przywrócić.')) return;
     try {
         const response = await fetch(`/api/attachment/${attachmentId}`, { method: 'DELETE' });
         const result = await response.json();
@@ -466,7 +466,7 @@ async function saveCalendarRecordEdit() {
     }
 }
 async function deleteCalendarRecord() {
-    if (!calendarCurrentRecord || !confirm(`Czy na pewno usunąć rekord #${calendarCurrentRecord.id}?\nOperacja jest nieodwracalna.`)) return;
+    if (!calendarCurrentRecord || !confirm(`Przenieść rekord #${calendarCurrentRecord.id} do kosza?\nAdministrator będzie mógł go przywrócić.`)) return;
     const button = document.getElementById('calendar-record-delete');
     button.disabled = true;
     try {

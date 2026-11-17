@@ -460,7 +460,7 @@ async function saveEdit() {
 }
 
 async function deleteRecord() {
-    if (!confirm(`Czy na pewno usun\u0105\u0107 rekord #${currentRecord.id}?\nOperacja jest nieodwracalna.`)) return;
+    if (!confirm(`Przenie\u015b\u0107 rekord #${currentRecord.id} do kosza?\nAdministrator b\u0119dzie m\u00f3g\u0142 go przywr\u00f3ci\u0107.`)) return;
     const btn = document.getElementById('modal-btn-delete');
     btn.disabled = true;
     try {
@@ -471,7 +471,7 @@ async function deleteRecord() {
 }
 
 async function deleteAttachment(attachmentId) {
-    if (!confirm('Usun\u0105\u0107 ten za\u0142\u0105cznik?\nOperacja jest nieodwracalna.')) return;
+    if (!confirm('Przenie\u015b\u0107 ten za\u0142\u0105cznik do kosza?\nAdministrator b\u0119dzie m\u00f3g\u0142 go przywr\u00f3ci\u0107.')) return;
     const resp = await fetch(`/api/attachment/${attachmentId}`, { method: 'DELETE' });
     if (!resp.ok) { const d = await resp.json(); alert(d.error || 'B\u0142\u0105d podczas usuwania.'); return; }
     currentRecord.attachments = currentRecord.attachments.filter(a => a.id !== attachmentId);

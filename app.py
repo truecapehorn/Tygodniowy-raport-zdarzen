@@ -374,6 +374,20 @@ CREATE TABLE IF NOT EXISTS user_activity_log (
     FOREIGN KEY(user_id) REFERENCES users(id)
 );
 
+CREATE TABLE IF NOT EXISTS record_trash (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    record_id INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    summary TEXT,
+    reason TEXT,
+    deleted_at TEXT NOT NULL,
+    deleted_by_user_id INTEGER,
+    deleted_by_username TEXT,
+    restored_at TEXT,
+    restored_by_username TEXT
+);
+
 CREATE TABLE IF NOT EXISTS scheduled_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id INTEGER NOT NULL,
@@ -2011,7 +2025,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return redirect(url_for("scheduled_events"))
         message = "Cofnięto oznaczenie zdarzenia jako wykonanego."
         if record_id is not None:
-            message += f" Usunięto powiązany rekord rejestru #{record_id}."
+            message += f" Powiązany rekord rejestru #{record_id} przeniesiono do kosza (admin może go przywrócić)."
         if next_event_removed:
             message += " Usunięto również następny termin utworzony przez powtarzanie."
         flash(message, "success")
@@ -2030,6 +2044,26 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return redirect(url_for("scheduled_events"))
         flash("Zaplanowane zdarzenie przeniesiono do kosza. Administrator może je przywrócić.", "success")
         return redirect(url_for("scheduled_events"))
+
+    @app.route("/records/trash")
+    @app.route("/rejestr/kosz")
+    def record_trash_page():
+        if not app.config.get("TESTING") and not current_user_is_admin():
+            flash("Kosz rejestru jest dostępny tylko dla administratora.", "error")
+            return redirect(url_for("index"))
+        return render_template("record_trash.html", trash_items=get_record_trash())
+
+    @app.route("/records/trash/<int:trash_id>/restore", methods=["POST"])
+    @app.route("/rejestr/kosz/<int:trash_id>/restore", methods=["POST"])
+    def record_trash_restore(trash_id: int):
+        if not app.config.get("TESTING") and not current_user_is_admin():
+            flash("Przywracanie z kosza jest dostępne tylko dla administratora.", "error")
+            return redirect(url_for("index"))
+        try:
+            flash(restore_from_record_trash(trash_id), "success")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("record_trash_page"))
 
     @app.route("/scheduled/trash")
     @app.route("/planowanie/kosz")
@@ -3167,20 +3201,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def delete_record_api(record_id: int):
         if not app.config.get("TESTING") and not user_has_permission("can_delete_records"):
             return jsonify({"error": "Brak uprawnie\u0144."}), 403
-        import shutil
-
         db = get_db()
-        if not db.execute("SELECT id FROM repair_records WHERE id = ?", (record_id,)).fetchone():
+        trashed = trash_record_db(db, record_id, reason="delete")
+        if trashed is None:
             return jsonify({"error": "Rekord nie istnieje."}), 404
-        upload_dir = Path(current_app_uploads()) / str(record_id)
-        if upload_dir.exists():
-            shutil.rmtree(str(upload_dir))
-        db.execute("DELETE FROM attachments WHERE record_id = ?", (record_id,))
-        db.execute("DELETE FROM repair_records WHERE id = ?", (record_id,))
+        trash_id, summary = trashed
         db.commit()
+        trash_record_files(record_id, trash_id)
         log_user_activity(
             "delete_record",
-            f"Usunięto rekord #{record_id}.",
+            f"Przeniesiono do kosza rekord #{record_id} ({summary}).",
             target_type="record",
             target_id=record_id,
         )
@@ -3206,14 +3236,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         row = db.execute("SELECT * FROM attachments WHERE id = ?", (attachment_id,)).fetchone()
         if not row:
             return jsonify({"error": "Załącznik nie istnieje."}), 404
-        file_path = Path(current_app_uploads()) / str(row["record_id"]) / row["filename"]
-        if file_path.exists():
-            file_path.unlink()
-        db.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
-        db.commit()
+        trash_attachment(db, row)
         log_user_activity(
             "delete_attachment",
-            f"Usunięto załącznik {row['original_name']} z rekordu #{row['record_id']}.",
+            f"Przeniesiono do kosza załącznik {row['original_name']} z rekordu #{row['record_id']}.",
             target_type="record",
             target_id=int(row["record_id"]),
         )
@@ -3756,9 +3782,11 @@ def undo_scheduled_event_completion(
             db.execute("DELETE FROM scheduled_events WHERE id = ?", (int(next_event_id),))
 
     record_id = int(event["repair_record_id"]) if event["repair_record_id"] is not None else None
+    record_trash_id: int | None = None
     if record_id is not None:
-        db.execute("DELETE FROM attachments WHERE record_id = ?", (record_id,))
-        db.execute("DELETE FROM repair_records WHERE id = ?", (record_id,))
+        trashed = trash_record_db(db, record_id, reason=f"undo_completion:{event_id}")
+        if trashed is not None:
+            record_trash_id = trashed[0]
     updated_at = datetime.now(UTC).isoformat(timespec="seconds")
     db.execute(
         """
@@ -3772,12 +3800,11 @@ def undo_scheduled_event_completion(
     db.commit()
 
     if record_id is not None:
-        record_upload_dir = Path(current_app_uploads()) / str(record_id)
-        if record_upload_dir.exists():
-            shutil.rmtree(record_upload_dir)
+        if record_trash_id is not None:
+            trash_record_files(record_id, record_trash_id)
         log_user_activity(
             "delete_record",
-            f"Usunięto rekord #{record_id} po cofnięciu wykonania zdarzenia #{event_id}.",
+            f"Przeniesiono do kosza rekord #{record_id} po cofnięciu wykonania zdarzenia #{event_id}.",
             target_type="record",
             target_id=record_id,
         )
@@ -3785,7 +3812,7 @@ def undo_scheduled_event_completion(
         "undo_complete_scheduled_event",
         f"Cofnięto wykonanie zdarzenia #{event_id} ({_scheduled_event_snapshot(db, event)})."
         + (f" Usunięto następny termin #{next_event_id}." if next_event_id is not None else "")
-        + (f" Usunięto rekord rejestru #{record_id}." if record_id is not None else ""),
+        + (f" Rekord rejestru #{record_id} przeniesiono do kosza." if record_id is not None else ""),
         target_type="scheduled_event",
         target_id=event_id,
     )
@@ -4127,6 +4154,241 @@ def get_deleted_scheduled_events() -> list[sqlite3.Row]:
             (current_user_id() if current_user_id() is not None else -1,),
         ).fetchall()
     )
+
+
+def current_user_is_admin() -> bool:
+    if session.get("role") == "admin":
+        return True
+    user = get_current_user()
+    return bool(user is not None and user["is_admin"])
+
+
+def _record_trash_root() -> Path:
+    return Path(current_app_uploads()) / "_trash"
+
+
+def _record_summary(db: sqlite3.Connection, record: sqlite3.Row, attachment_count: int) -> str:
+    machine = db.execute(
+        "SELECT name, serial_number FROM machines WHERE id = ?",
+        (int(record["machine_id"]),),
+    ).fetchone()
+    machine_label = (
+        f"{machine['name']} (SN: {machine['serial_number'] or '-'})"
+        if machine is not None
+        else f"maszyna #{record['machine_id']}"
+    )
+    description = str(record["description"] or "").replace("\n", " ").strip()
+    if len(description) > 200:
+        description = description[:200] + "…"
+    return (
+        f"nr: {record['record_year']} / W{record['record_week']} / {record['week_sequence']}; "
+        f"maszyna: {machine_label}; typ: {record['event_type']}; data: {record['occurrence_at']}; "
+        f"koszt: {record['total_cost']}; załączniki: {attachment_count}; opis: {description}"
+    )
+
+
+def trash_record_db(db: sqlite3.Connection, record_id: int, reason: str = "delete") -> tuple[int, str] | None:
+    """Move a register record (with attachment metadata) into record_trash.
+
+    Does not commit and does not touch files; call trash_record_files() after commit.
+    Returns (trash_id, summary) or None if the record does not exist.
+    """
+    record = db.execute("SELECT * FROM repair_records WHERE id = ?", (record_id,)).fetchone()
+    if record is None:
+        return None
+    attachments = db.execute(
+        "SELECT * FROM attachments WHERE record_id = ? ORDER BY id", (record_id,)
+    ).fetchall()
+    summary = _record_summary(db, record, len(attachments))
+    payload = json.dumps(
+        {"record": dict(record), "attachments": [dict(row) for row in attachments]},
+        ensure_ascii=False,
+    )
+    user = get_current_user()
+    cursor = db.execute(
+        """
+        INSERT INTO record_trash(
+            kind, record_id, payload, summary, reason,
+            deleted_at, deleted_by_user_id, deleted_by_username
+        ) VALUES ('record', ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            record_id,
+            payload,
+            summary,
+            reason,
+            datetime.now(UTC).isoformat(timespec="seconds"),
+            current_user_id(),
+            user["username"] if user is not None else session.get("username"),
+        ),
+    )
+    db.execute("DELETE FROM attachments WHERE record_id = ?", (record_id,))
+    db.execute("DELETE FROM repair_records WHERE id = ?", (record_id,))
+    return int(cursor.lastrowid), summary
+
+
+def trash_record_files(record_id: int, trash_id: int) -> None:
+    """Move uploaded files of a trashed record out of the public uploads folder (not deleted)."""
+    import shutil
+
+    source = Path(current_app_uploads()) / str(record_id)
+    if not source.exists():
+        return
+    destination = _record_trash_root() / str(trash_id)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(destination))
+
+
+def trash_attachment(db: sqlite3.Connection, attachment: sqlite3.Row, reason: str = "delete") -> int:
+    """Move one attachment into the trash (DB row + file). Commits."""
+    import shutil
+
+    user = get_current_user()
+    cursor = db.execute(
+        """
+        INSERT INTO record_trash(
+            kind, record_id, payload, summary, reason,
+            deleted_at, deleted_by_user_id, deleted_by_username
+        ) VALUES ('attachment', ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            int(attachment["record_id"]),
+            json.dumps({"attachment": dict(attachment)}, ensure_ascii=False),
+            f"załącznik: {attachment['original_name']} (rekord #{attachment['record_id']})",
+            reason,
+            datetime.now(UTC).isoformat(timespec="seconds"),
+            current_user_id(),
+            user["username"] if user is not None else session.get("username"),
+        ),
+    )
+    trash_id = int(cursor.lastrowid)
+    db.execute("DELETE FROM attachments WHERE id = ?", (int(attachment["id"]),))
+    db.commit()
+    file_path = Path(current_app_uploads()) / str(attachment["record_id"]) / attachment["filename"]
+    if file_path.exists():
+        destination = _record_trash_root() / str(trash_id)
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(file_path), str(destination / attachment["filename"]))
+    return trash_id
+
+
+def _unique_path(directory: Path, filename: str) -> Path:
+    destination = directory / filename
+    counter = 1
+    while destination.exists():
+        destination = directory / f"{Path(filename).stem}_{counter}{Path(filename).suffix}"
+        counter += 1
+    return destination
+
+
+def get_record_trash() -> list[sqlite3.Row]:
+    return list(
+        get_db()
+        .execute("SELECT * FROM record_trash WHERE restored_at IS NULL ORDER BY deleted_at DESC, id DESC")
+        .fetchall()
+    )
+
+
+def restore_from_record_trash(trash_id: int) -> str:
+    """Restore a trashed record (same ID, with attachments) or a single attachment."""
+    import shutil
+
+    db = get_db()
+    item = db.execute(
+        "SELECT * FROM record_trash WHERE id = ? AND restored_at IS NULL", (trash_id,)
+    ).fetchone()
+    if item is None:
+        raise ValueError("Ten element nie znajduje się w koszu.")
+    payload = json.loads(item["payload"])
+    uploads = Path(current_app_uploads())
+    trash_files = _record_trash_root() / str(trash_id)
+    user = get_current_user()
+    restored_by = user["username"] if user is not None else session.get("username")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    message = ""
+
+    if item["kind"] == "record":
+        record = payload["record"]
+        record_id = int(record["id"])
+        if db.execute("SELECT 1 FROM repair_records WHERE id = ?", (record_id,)).fetchone():
+            raise ValueError(f"Rekord #{record_id} już istnieje w rejestrze.")
+        if db.execute("SELECT 1 FROM machines WHERE id = ?", (int(record["machine_id"]),)).fetchone() is None:
+            raise ValueError("Nie można przywrócić rekordu, ponieważ jego maszyna została usunięta.")
+        message = f"Przywrócono rekord #{record_id} do rejestru."
+        if db.execute(
+            "SELECT 1 FROM repair_records WHERE record_year = ? AND record_week = ? AND week_sequence = ?",
+            (record["record_year"], record["record_week"], record["week_sequence"]),
+        ).fetchone():
+            record["week_sequence"] = next_week_sequence(
+                int(record["record_year"]), int(record["record_week"])
+            )
+            message += (
+                f" Dotychczasowy numer był już zajęty, nadano nowy: "
+                f"{record['record_year']} / W{record['record_week']} / {record['week_sequence']}."
+            )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(repair_records)").fetchall()}
+        values = {key: value for key, value in record.items() if key in columns}
+        db.execute(
+            f"INSERT INTO repair_records({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+            list(values.values()),
+        )
+        attachment_columns = {row["name"] for row in db.execute("PRAGMA table_info(attachments)").fetchall()}
+        for attachment in payload.get("attachments", []):
+            values = {key: value for key, value in attachment.items() if key in attachment_columns}
+            if db.execute("SELECT 1 FROM attachments WHERE id = ?", (attachment["id"],)).fetchone():
+                values.pop("id", None)
+            db.execute(
+                f"INSERT INTO attachments({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+                list(values.values()),
+            )
+        db.execute(
+            "UPDATE record_trash SET restored_at = ?, restored_by_username = ? WHERE id = ?",
+            (now, restored_by, trash_id),
+        )
+        db.commit()
+        if trash_files.exists():
+            target = uploads / str(record_id)
+            target.mkdir(parents=True, exist_ok=True)
+            for file_path in trash_files.iterdir():
+                shutil.move(str(file_path), str(_unique_path(target, file_path.name)))
+            shutil.rmtree(trash_files, ignore_errors=True)
+    else:
+        attachment = payload["attachment"]
+        record_id = int(attachment["record_id"])
+        if db.execute("SELECT 1 FROM repair_records WHERE id = ?", (record_id,)).fetchone() is None:
+            raise ValueError(f"Nie można przywrócić załącznika, ponieważ rekord #{record_id} nie istnieje.")
+        filename = attachment["filename"]
+        source = trash_files / filename
+        target_dir = uploads / str(record_id)
+        if source.exists():
+            target_dir.mkdir(parents=True, exist_ok=True)
+            destination = _unique_path(target_dir, filename)
+            shutil.move(str(source), str(destination))
+            filename = destination.name
+        attachment_columns = {row["name"] for row in db.execute("PRAGMA table_info(attachments)").fetchall()}
+        values = {key: value for key, value in attachment.items() if key in attachment_columns}
+        values["filename"] = filename
+        if db.execute("SELECT 1 FROM attachments WHERE id = ?", (attachment["id"],)).fetchone():
+            values.pop("id", None)
+        db.execute(
+            f"INSERT INTO attachments({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+            list(values.values()),
+        )
+        db.execute(
+            "UPDATE record_trash SET restored_at = ?, restored_by_username = ? WHERE id = ?",
+            (now, restored_by, trash_id),
+        )
+        db.commit()
+        shutil.rmtree(trash_files, ignore_errors=True)
+        message = f"Przywrócono załącznik {attachment['original_name']} do rekordu #{record_id}."
+
+    log_user_activity(
+        "restore_record" if item["kind"] == "record" else "restore_attachment",
+        f"{message} ({item['summary']})",
+        target_type="record",
+        target_id=record_id,
+    )
+    return message
 
 
 STATS_PRESET_CHOICES = (

@@ -40,6 +40,7 @@
             {% if user_role == 'admin' %}
             <li><a href="{{ url_for('stats_page') }}"     {% if request.endpoint == 'stats_page'     %}class="active"{% endif %}>Statystyki</a></li>
             <li><a href="{{ url_for('data_page') }}"      {% if request.endpoint == 'data_page'      %}class="active"{% endif %}>Import / Eksport</a></li>
+            <li><a href="{{ url_for('record_trash_page') }}" {% if request.endpoint in ('record_trash_page', 'record_trash_restore') %}class="active"{% endif %}>Kosz rejestru</a></li>
             <li><a href="{{ url_for('admin_users') }}"    {% if request.endpoint == 'admin_users'    %}class="active"{% endif %}>Użytkownicy</a></li>
             {% endif %}
             <li><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Przełącz motyw"><span aria-hidden="true">☾</span><span id="theme-toggle-label">Motyw</span></button></li>

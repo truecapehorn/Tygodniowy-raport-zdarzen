@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Kosz rejestru – Tygodniowy raport zdarzeń DUR{% endblock %}
+{% block content %}
+<div class="page-title">
+    Kosz rejestru
+    <small>Usunięte rekordy i załączniki można przywrócić</small>
+    <a href="{{ url_for('index') }}" class="btn btn-outline btn-sm">← Wróć do rejestru</a>
+</div>
+<div class="card">
+    {% if trash_items %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Rodzaj</th>
+                    <th>Rekord</th>
+                    <th>Szczegóły</th>
+                    <th>Powód</th>
+                    <th>Usunął</th>
+                    <th>Usunięto</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in trash_items %}
+                <tr>
+                    <td>{{ 'Rekord' if item.kind == 'record' else 'Załącznik' }}</td>
+                    <td>#{{ item.record_id }}</td>
+                    <td>{{ item.summary }}</td>
+                    <td class="text-muted">
+                        {% if item.reason and item.reason.startswith('undo_completion:') %}Cofnięcie wykonania zdarzenia #{{ item.reason.split(':')[1] }}{% else %}Usunięcie{% endif %}
+                    </td>
+                    <td class="text-muted">{{ item.deleted_by_username or '—' }}</td>
+                    <td class="text-muted">{{ item.deleted_at|datetime }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('record_trash_restore', trash_id=item.id) }}" class="u-display-inline">
+                            <button type="submit" class="btn btn-outline btn-success btn-sm">Przywróć</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted">Kosz jest pusty.</p>
+    {% endif %}
+</div>
+{% endblock %}
