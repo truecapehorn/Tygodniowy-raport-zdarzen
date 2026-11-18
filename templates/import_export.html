@@ -4,7 +4,7 @@
 
 
 
-<div class="page-title">Ustawienia <small>Import, eksport i dni wolne</small></div>
+<div class="page-title">Ustawienia <small>Import, eksport i oznaczenia dni</small></div>
 
 <div class="transfer-grid">
     {% if user_role == 'admin' %}
@@ -64,7 +64,7 @@
     {% endif %}
 
 <section class="card" id="custom-holidays">
-    <div class="card-title">Własne dni wolne <small class="u-text-transform-none">Dodaj własne dni wolne</small></div>
+    <div class="card-title">Oznaczenia dni w kalendarzu <small class="u-text-transform-none">Dodaj ważny dzień lub zakres</small></div>
     <form method="post" action="{{ url_for('admin_add_holiday') }}" autocomplete="off">
         <div class="form-grid3">
             <div class="field">
@@ -77,14 +77,14 @@
             </div>
             <div class="field">
                 <label>Nazwa</label>
-                <input type="text" name="name" maxlength="100" placeholder="np. Dzień zakładowy" required>
+                <input type="text" name="name" maxlength="100" placeholder="np. Przestój techniczny" required>
             </div>
         </div>
         <div class="form-grid3 u-margin-top-0-75rem">
             <label class="field permission-field"><input type="checkbox" name="recurring"> Powtarzaj co roku</label>
         </div>
         <div class="actions">
-            <button type="submit" class="btn btn-primary btn-sm">Dodaj dzień wolny</button>
+            <button type="submit" class="btn btn-primary btn-sm">Dodaj oznaczenie</button>
         </div>
     </form>
     <div class="table-wrap u-margin-top-0-75rem">
@@ -105,12 +105,12 @@
                     <td>{% if holiday.recurring %}Co roku{% else %}Jednorazowo{% endif %}</td>
                     <td>
                         <form method="post" action="{{ url_for('admin_delete_holiday', holiday_id=holiday.id) }}" class="u-display-inline">
-                            <button type="submit" class="btn btn-outline btn-danger btn-sm" onclick="return confirm('Usunąć dzień wolny?');">Usuń</button>
+                            <button type="submit" class="btn btn-outline btn-danger btn-sm" onclick="return confirm('Usunąć oznaczenie?');">Usuń</button>
                         </form>
                     </td>
                 </tr>
                 {% else %}
-                <tr class="empty-row"><td colspan="4">Brak własnych dni wolnych.</td></tr>
+                <tr class="empty-row"><td colspan="4">Brak oznaczonych dni.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

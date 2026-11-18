@@ -205,17 +205,18 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         long = client.post("/admin/holidays", data={"holiday_date": "2026-01-01", "end_date": "2027-12-31", "name": "X"}, follow_redirects=True)
         self.assertIn("maksymalnie 366", long.get_data(as_text=True))
         html = client.get("/admin/settings").get_data(as_text=True)
-        self.assertIn("Brak własnych dni wolnych.", html)
+        self.assertIn("Brak oznaczonych dni.", html)
 
     def test_holidays_are_on_settings_page_only(self):
         client = self.make_admin_client()
         settings_html = client.get("/admin/settings").get_data(as_text=True)
         users_html = client.get("/admin/users").get_data(as_text=True)
-        self.assertIn("Własne dni wolne", settings_html)
-        self.assertIn("Import, eksport i dni wolne", settings_html)
-        self.assertIn('card-title">Własne dni wolne <small class="u-text-transform-none">', settings_html)
-        self.assertIn("Dodaj własne dni wolne", settings_html)
-        self.assertNotIn("Własne dni wolne", users_html)
+        self.assertIn("Oznaczenia dni w kalendarzu", settings_html)
+        self.assertIn("Import, eksport i oznaczenia dni", settings_html)
+        self.assertIn('card-title">Oznaczenia dni w kalendarzu <small class="u-text-transform-none">', settings_html)
+        self.assertIn("Dodaj ważny dzień lub zakres", settings_html)
+        self.assertIn("Dodaj oznaczenie", settings_html)
+        self.assertNotIn("Oznaczenia dni w kalendarzu", users_html)
 
     def test_old_settings_url_redirects_to_new_url(self):
         client = self.make_admin_client()
