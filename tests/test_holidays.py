@@ -105,7 +105,7 @@ class CalendarHolidaysTests(HolidayTestBase):
 
 
 class AdminCustomHolidaysTests(HolidayTestBase):
-    """Własne dni wolne dodawane w panelu /admin/users (tabela custom_holidays)."""
+    """Własne dni wolne zarządzane w Ustawieniach (tabela custom_holidays)."""
 
     def test_admin_adds_holiday_shown_green_in_both_calendars(self):
         client = self.make_admin_client()
@@ -204,8 +204,16 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         self.assertIn("poprawną datę końcową", bad.get_data(as_text=True))
         long = client.post("/admin/holidays", data={"holiday_date": "2026-01-01", "end_date": "2027-12-31", "name": "X"}, follow_redirects=True)
         self.assertIn("maksymalnie 366", long.get_data(as_text=True))
-        html = client.get("/admin/users").get_data(as_text=True)
+        html = client.get("/admin/data").get_data(as_text=True)
         self.assertIn("Brak własnych dni wolnych.", html)
+
+    def test_holidays_are_on_settings_page_only(self):
+        client = self.make_admin_client()
+        settings_html = client.get("/admin/data").get_data(as_text=True)
+        users_html = client.get("/admin/users").get_data(as_text=True)
+        self.assertIn("Własne dni wolne", settings_html)
+        self.assertIn("Import, eksport i dni wolne", settings_html)
+        self.assertNotIn("Własne dni wolne", users_html)
 
     def test_admin_list_shows_range(self):
         client = self.make_admin_client()

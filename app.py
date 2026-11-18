@@ -1545,9 +1545,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "admin_users.html",
             users=users,
             edit_user=edit_user,
-            custom_holidays=db.execute(
-                "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
-            ).fetchall(),
             recent_activity=get_user_history(
                 activity_per_page,
                 (activity_page - 1) * activity_per_page,
@@ -1573,25 +1570,25 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             start_day = date.fromisoformat(holiday_date)
         except ValueError:
             flash("Podaj poprawną datę dnia wolnego.", "error")
-            return redirect(url_for("admin_users", _anchor=anchor))
+            return redirect(url_for("data_page", _anchor=anchor))
         end_date_value: str | None = None
         if end_text:
             try:
                 end_day = date.fromisoformat(end_text)
             except ValueError:
                 flash("Podaj poprawną datę końcową zakresu.", "error")
-                return redirect(url_for("admin_users", _anchor=anchor))
+                return redirect(url_for("data_page", _anchor=anchor))
             if end_day < start_day:
                 flash("Data końcowa nie może być wcześniejsza niż początkowa.", "error")
-                return redirect(url_for("admin_users", _anchor=anchor))
+                return redirect(url_for("data_page", _anchor=anchor))
             if (end_day - start_day).days > 365:
                 flash("Zakres może obejmować maksymalnie 366 dni.", "error")
-                return redirect(url_for("admin_users", _anchor=anchor))
+                return redirect(url_for("data_page", _anchor=anchor))
             if end_day != start_day:
                 end_date_value = end_day.isoformat()
         if not name or len(name) > 100:
             flash("Podaj nazwę dnia wolnego (maks. 100 znaków).", "error")
-            return redirect(url_for("admin_users", _anchor=anchor))
+            return redirect(url_for("data_page", _anchor=anchor))
         recurring = 1 if request.form.get("recurring") else 0
         db = get_db()
         cursor = db.execute(
@@ -1618,7 +1615,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             user_id=session.get("user_id"),
         )
         flash("Dzień wolny został dodany.", "success")
-        return redirect(url_for("admin_users", _anchor="custom-holidays"))
+        return redirect(url_for("data_page", _anchor="custom-holidays"))
 
     @app.route("/admin/holidays/<int:holiday_id>/delete", methods=["POST"])
     def admin_delete_holiday(holiday_id: int):
@@ -1642,7 +1639,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 user_id=session.get("user_id"),
             )
             flash("Dzień wolny został usunięty.", "success")
-        return redirect(url_for("admin_users", _anchor="custom-holidays"))
+        return redirect(url_for("data_page", _anchor="custom-holidays"))
 
     @app.route("/admin/machines")
     def admin_machines():
@@ -2931,7 +2928,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 message += f" Załączniki: dodano {attachments_added}, pominięto {attachments_skipped}."
             flash(message, "success")
             return redirect(url_for("index"))
-        return render_template("import_export.html")
+        return render_template(
+            "import_export.html",
+            custom_holidays=get_db().execute(
+                "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
+            ).fetchall(),
+        )
 
     @app.route("/export")
     def export_data():
