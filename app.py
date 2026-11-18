@@ -394,6 +394,7 @@ CREATE TABLE IF NOT EXISTS record_trash (
 CREATE TABLE IF NOT EXISTS custom_holidays (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     holiday_date TEXT NOT NULL,
+    end_date TEXT,
     name TEXT NOT NULL,
     recurring INTEGER NOT NULL DEFAULT 0,
     created_by_user_id INTEGER,
@@ -1337,30 +1338,53 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.context_processor
     def inject_holidays():
-        def _db_custom_index() -> tuple[dict[date, list[str]], dict[tuple[int, int], list[str]]]:
-            """Własne dni z bazy (panel admina), wczytywane raz na żądanie."""
-            cached = g.get("custom_holiday_index")
+        def _db_custom_rows() -> list[tuple[date, date, bool, str]]:
+            """Własne dni/zakresy z bazy (panel admina), wczytywane raz na żądanie."""
+            cached = g.get("custom_holiday_rows")
             if cached is not None:
                 return cached
-            exact: dict[date, list[str]] = {}
-            yearly: dict[tuple[int, int], list[str]] = {}
+            parsed: list[tuple[date, date, bool, str]] = []
             try:
                 rows = get_db().execute(
-                    "SELECT holiday_date, name, recurring FROM custom_holidays ORDER BY holiday_date, id"
+                    "SELECT holiday_date, end_date, name, recurring FROM custom_holidays ORDER BY holiday_date, id"
                 ).fetchall()
             except sqlite3.Error:
                 rows = []
             for row in rows:
                 try:
-                    row_day = date.fromisoformat(row["holiday_date"])
+                    start = date.fromisoformat(row["holiday_date"])
+                    end = date.fromisoformat(row["end_date"]) if row["end_date"] else start
                 except ValueError:
                     continue
-                if row["recurring"]:
-                    yearly.setdefault((row_day.month, row_day.day), []).append(row["name"])
-                else:
-                    exact.setdefault(row_day, []).append(row["name"])
-            g.custom_holiday_index = (exact, yearly)
-            return g.custom_holiday_index
+                if end < start:
+                    end = start
+                parsed.append((start, end, bool(row["recurring"]), row["name"]))
+            g.custom_holiday_rows = parsed
+            g.custom_holiday_days = {}
+            return parsed
+
+        def _db_custom_names(day: date) -> list[str]:
+            rows = _db_custom_rows()
+            memo: dict[date, list[str]] = g.custom_holiday_days
+            if day in memo:
+                return memo[day]
+            names: list[str] = []
+            for start, end, recurring, name in rows:
+                if not recurring:
+                    if start <= day <= end:
+                        names.append(name)
+                    continue
+                span = end - start
+                for year in (day.year - 1, day.year):  # zakres może przechodzić na kolejny rok
+                    try:
+                        occurrence = start.replace(year=year)
+                    except ValueError:  # 29.02 w roku nieprzestępnym
+                        continue
+                    if occurrence <= day <= occurrence + span:
+                        names.append(name)
+                        break
+            memo[day] = names
+            return names
 
         def _lookup(day: date | str | None) -> dict[str, Any] | None:
             if isinstance(day, str):
@@ -1371,8 +1395,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if day is None:
                 return None
             info = _holidays_for_year(day.year).get(day)
-            exact, yearly = _db_custom_index()
-            names = exact.get(day, []) + yearly.get((day.month, day.day), [])
+            names = _db_custom_names(day)
             if not names:
                 return info
             if info:
@@ -1543,24 +1566,42 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash("Brak uprawnień administratora.", "error")
             return redirect(url_for("index"))
         holiday_date = (request.form.get("holiday_date") or "").strip()
+        end_text = (request.form.get("end_date") or "").strip()
         name = " ".join((request.form.get("name") or "").split())
+        anchor = "custom-holidays"
         try:
-            date.fromisoformat(holiday_date)
+            start_day = date.fromisoformat(holiday_date)
         except ValueError:
             flash("Podaj poprawną datę dnia wolnego.", "error")
-            return redirect(url_for("admin_users", _anchor="custom-holidays"))
+            return redirect(url_for("admin_users", _anchor=anchor))
+        end_date_value: str | None = None
+        if end_text:
+            try:
+                end_day = date.fromisoformat(end_text)
+            except ValueError:
+                flash("Podaj poprawną datę końcową zakresu.", "error")
+                return redirect(url_for("admin_users", _anchor=anchor))
+            if end_day < start_day:
+                flash("Data końcowa nie może być wcześniejsza niż początkowa.", "error")
+                return redirect(url_for("admin_users", _anchor=anchor))
+            if (end_day - start_day).days > 365:
+                flash("Zakres może obejmować maksymalnie 366 dni.", "error")
+                return redirect(url_for("admin_users", _anchor=anchor))
+            if end_day != start_day:
+                end_date_value = end_day.isoformat()
         if not name or len(name) > 100:
             flash("Podaj nazwę dnia wolnego (maks. 100 znaków).", "error")
-            return redirect(url_for("admin_users", _anchor="custom-holidays"))
+            return redirect(url_for("admin_users", _anchor=anchor))
         recurring = 1 if request.form.get("recurring") else 0
         db = get_db()
         cursor = db.execute(
             """
-            INSERT INTO custom_holidays(holiday_date, name, recurring, created_by_user_id, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO custom_holidays(holiday_date, end_date, name, recurring, created_by_user_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
-                holiday_date,
+                start_day.isoformat(),
+                end_date_value,
                 name,
                 recurring,
                 session.get("user_id"),
@@ -1568,9 +1609,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ),
         )
         db.commit()
+        range_text = f"{start_day.isoformat()} – {end_date_value}" if end_date_value else start_day.isoformat()
         log_user_activity(
             "create_holiday",
-            f"Dodano własny dzień wolny {holiday_date}: {name}" + (" (co roku)" if recurring else ""),
+            f"Dodano własny dzień wolny {range_text}: {name}" + (" (co roku)" if recurring else ""),
             target_type="holiday",
             target_id=cursor.lastrowid,
             user_id=session.get("user_id"),
@@ -1592,7 +1634,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             db.commit()
             log_user_activity(
                 "delete_holiday",
-                f"Usunięto własny dzień wolny {row['holiday_date']}: {row['name']}",
+                f"Usunięto własny dzień wolny {row['holiday_date']}"
+                + (f" – {row['end_date']}" if row["end_date"] else "")
+                + f": {row['name']}",
                 target_type="holiday",
                 target_id=holiday_id,
                 user_id=session.get("user_id"),
@@ -3624,6 +3668,11 @@ def init_db() -> None:
     ):
         if column not in scheduled_columns:
             db.execute(f"ALTER TABLE scheduled_events ADD COLUMN {column} {column_type}")
+    holiday_columns = {
+        row["name"] for row in db.execute("PRAGMA table_info(custom_holidays)").fetchall()
+    }
+    if "end_date" not in holiday_columns:
+        db.execute("ALTER TABLE custom_holidays ADD COLUMN end_date TEXT")
     activity_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(user_activity_log)").fetchall()
     }

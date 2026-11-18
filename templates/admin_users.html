@@ -82,13 +82,19 @@
     <form method="post" action="{{ url_for('admin_add_holiday') }}" autocomplete="off">
         <div class="form-grid3">
             <div class="field">
-                <label>Data</label>
+                <label>Od</label>
                 <input type="date" name="holiday_date" required>
+            </div>
+            <div class="field">
+                <label>Do (puste = jeden dzień)</label>
+                <input type="date" name="end_date">
             </div>
             <div class="field">
                 <label>Nazwa</label>
                 <input type="text" name="name" maxlength="100" placeholder="np. Dzień zakładowy" required>
             </div>
+        </div>
+        <div class="form-grid3 u-margin-top-0-75rem">
             <label class="field permission-field"><input type="checkbox" name="recurring"> Powtarzaj co roku</label>
         </div>
         <div class="actions">
@@ -99,7 +105,7 @@
         <table>
             <thead>
                 <tr>
-                    <th>Data</th>
+                    <th>Data / zakres</th>
                     <th>Nazwa</th>
                     <th>Powtarzanie</th>
                     <th>Akcje</th>
@@ -108,7 +114,7 @@
             <tbody>
                 {% for holiday in custom_holidays %}
                 <tr>
-                    <td>{{ holiday.holiday_date[8:10] }}.{{ holiday.holiday_date[5:7] }}{% if not holiday.recurring %}.{{ holiday.holiday_date[:4] }}{% endif %}</td>
+                    <td>{{ holiday.holiday_date[8:10] }}.{{ holiday.holiday_date[5:7] }}{% if not holiday.recurring %}.{{ holiday.holiday_date[:4] }}{% endif %}{% if holiday.end_date %} – {{ holiday.end_date[8:10] }}.{{ holiday.end_date[5:7] }}{% if not holiday.recurring %}.{{ holiday.end_date[:4] }}{% endif %}{% endif %}</td>
                     <td>{{ holiday.name }}</td>
                     <td>{% if holiday.recurring %}Co roku{% else %}Jednorazowo{% endif %}</td>
                     <td>

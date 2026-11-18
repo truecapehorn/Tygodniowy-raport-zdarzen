@@ -162,5 +162,81 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         self.assertNotIn("Hakerski", html)
 
 
+    def test_range_marks_every_day_inclusive(self):
+        client = self.make_admin_client()
+        client.post("/admin/holidays", data={"holiday_date": "2026-11-23", "end_date": "2026-11-25", "name": "Urlop zakładowy"})
+        html = client.get("/records-calendar?calendar_view=month&year=2026&month=11").get_data(as_text=True)
+        self.assertEqual(html.count("calendar-day-holiday-custom"), 3)
+        day = client.get("/records-calendar?calendar_view=day&calendar_date=2026-11-25").get_data(as_text=True)
+        self.assertIn("Urlop zakładowy", day)
+        after = client.get("/records-calendar?calendar_view=day&calendar_date=2026-11-26").get_data(as_text=True)
+        self.assertNotIn("Urlop zakładowy", after)
+
+    def test_empty_or_equal_end_date_means_single_day(self):
+        client = self.make_admin_client()
+        client.post("/admin/holidays", data={"holiday_date": "2026-11-20", "end_date": "", "name": "Jeden"})
+        client.post("/admin/holidays", data={"holiday_date": "2026-11-27", "end_date": "2026-11-27", "name": "Drugi"})
+        html = client.get("/records-calendar?calendar_view=month&year=2026&month=11").get_data(as_text=True)
+        self.assertEqual(html.count("calendar-day-holiday-custom"), 2)
+
+    def test_range_crossing_year_end_in_both_calendars(self):
+        client = self.make_admin_client()
+        client.post("/admin/holidays", data={"holiday_date": "2026-12-28", "end_date": "2027-01-03", "name": "Przerwa świąteczna"})
+        for url in (
+            "/records-calendar?calendar_view=month&year=2027&month=1",
+            "/planowanie?calendar_view=month&year=2027&month=1",
+        ):
+            html = client.get(url).get_data(as_text=True)
+            self.assertIn("Przerwa świąteczna", html)
+
+    def test_recurring_range_crossing_year_end_repeats(self):
+        client = self.make_admin_client()
+        client.post("/admin/holidays", data={"holiday_date": "2026-12-28", "end_date": "2027-01-03", "name": "Przerwa", "recurring": "on"})
+        html = client.get("/records-calendar?calendar_view=month&year=2028&month=1").get_data(as_text=True)
+        self.assertIn("Przerwa", html)
+        self.assertIn("calendar-day-holiday-custom", html)
+
+    def test_invalid_ranges_are_rejected(self):
+        client = self.make_admin_client()
+        before = client.post("/admin/holidays", data={"holiday_date": "2026-11-25", "end_date": "2026-11-20", "name": "X"}, follow_redirects=True)
+        self.assertIn("nie może być wcześniejsza", before.get_data(as_text=True))
+        bad = client.post("/admin/holidays", data={"holiday_date": "2026-11-25", "end_date": "zle", "name": "X"}, follow_redirects=True)
+        self.assertIn("poprawną datę końcową", bad.get_data(as_text=True))
+        long = client.post("/admin/holidays", data={"holiday_date": "2026-01-01", "end_date": "2027-12-31", "name": "X"}, follow_redirects=True)
+        self.assertIn("maksymalnie 366", long.get_data(as_text=True))
+        html = client.get("/admin/users").get_data(as_text=True)
+        self.assertIn("Brak własnych dni wolnych.", html)
+
+    def test_admin_list_shows_range(self):
+        client = self.make_admin_client()
+        html = client.post(
+            "/admin/holidays",
+            data={"holiday_date": "2026-11-23", "end_date": "2026-11-25", "name": "Urlop"},
+            follow_redirects=True,
+        ).get_data(as_text=True)
+        self.assertIn("23.11.2026 – 25.11.2026", html)
+
+    def test_existing_database_without_end_date_column_is_migrated(self):
+        import sqlite3
+
+        db_path = str(Path(self.temp_dir.name) / "old.sqlite3")
+        connection = sqlite3.connect(db_path)
+        connection.execute(
+            "CREATE TABLE custom_holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, holiday_date TEXT NOT NULL,"
+            " name TEXT NOT NULL, recurring INTEGER NOT NULL DEFAULT 0, created_by_user_id INTEGER, created_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO custom_holidays(holiday_date, name, recurring, created_at) VALUES ('2026-11-20', 'Stary wpis', 0, 'x')"
+        )
+        connection.commit()
+        connection.close()
+        client = self.make_admin_client(DATABASE=db_path)
+        html = client.get("/records-calendar?calendar_view=month&year=2026&month=11").get_data(as_text=True)
+        self.assertIn("Stary wpis", html)
+        client.post("/admin/holidays", data={"holiday_date": "2026-11-23", "end_date": "2026-11-24", "name": "Nowy zakres"})
+        html = client.get("/records-calendar?calendar_view=month&year=2026&month=11").get_data(as_text=True)
+        self.assertIn("Nowy zakres", html)
+
+
 if __name__ == "__main__":
     unittest.main()
