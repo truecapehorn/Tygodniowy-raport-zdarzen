@@ -214,7 +214,7 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         self.assertIn("Oznaczenia dni w kalendarzu", settings_html)
         self.assertIn("Import, eksport i oznaczenia dni", settings_html)
         self.assertIn('card-title">Oznaczenia dni w kalendarzu <small class="u-text-transform-none">', settings_html)
-        self.assertIn("Dodaj ważny dzień lub zakres", settings_html)
+        self.assertIn("Dodaj dzień lub zakres", settings_html)
         self.assertIn("Dodaj oznaczenie", settings_html)
         self.assertNotIn("Oznaczenia dni w kalendarzu", users_html)
 
