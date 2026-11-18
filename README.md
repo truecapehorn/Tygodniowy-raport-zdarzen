@@ -57,6 +57,7 @@ Aplikacja obsługuje plik `config.json` do elastycznego konfigurowania:
 - **MAX_UPLOAD_SIZE_MB** - maksymalny rozmiar pliku
 - **REQUIRE_LOGIN** - czy logowanie jest wymagane
 - **TIMEZONE** - strefa czasowa IANA używana przy wyświetlaniu dat (domyślnie `Europe/Warsaw`)
+- **HOLIDAYS_COUNTRY** - kraj, którego dni wolne od pracy są zaznaczane w kalendarzach (domyślnie `PL`; zob. `HOLIDAYS_*` w `CONFIG.md`)
 
 **Przykład dla dysku sieciowego (Windows UNC):**
 ```json

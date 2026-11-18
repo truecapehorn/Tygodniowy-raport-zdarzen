@@ -72,6 +72,9 @@
     <div class="calendar-scroll">
         {% if calendar_view == 'day' %}
         <div class="calendar-day-view" data-calendar-view="day">
+            {% if holiday_name(calendar_date) %}
+            <div class="calendar-holiday-banner">Dzień wolny od pracy: {{ holiday_name(calendar_date) }}</div>
+            {% endif %}
             {% for slot in calendar_slots %}
             <div class="calendar-day-slot{% if can_create_records %} calendar-create-slot{% endif %}"
                  data-calendar-hour="{{ slot.time[:2] }}"
@@ -98,9 +101,10 @@
             <div class="calendar-week-grid calendar-week-header">
                 <div class="calendar-hour-label">Godzina</div>
                 {% for day in weekly_days %}
-                <div class="calendar-weekday{% if day.is_today %} calendar-day-today{% endif %}"{% if day.is_today %} aria-current="date"{% endif %}>
+                <div class="calendar-weekday{% if day.is_today %} calendar-day-today{% endif %}{% if holiday_name(day.date) %} calendar-day-holiday{% endif %}"{% if holiday_name(day.date) %} title="{{ holiday_name(day.date) }}"{% endif %}{% if day.is_today %} aria-current="date"{% endif %}>
                     <span>{{ calendar_weekdays[loop.index0] }}</span>
                     <strong>{% if day.date %}{{ day.date.strftime("%d.%m") }}{% endif %}</strong>
+                    {% if holiday_name(day.date) %}<span class="calendar-holiday-label">{{ holiday_name(day.date) }}</span>{% endif %}
                 </div>
                 {% endfor %}
             </div>
@@ -108,7 +112,7 @@
             <div class="calendar-week-grid calendar-hour-row" data-calendar-hour="{{ hour }}">
                 <div class="calendar-hour-label">{{ "%02d:00"|format(hour) }}</div>
                 {% for day in weekly_days %}
-                <div class="calendar-hour-cell{% if day.is_today %} calendar-day-today{% endif %}">
+                <div class="calendar-hour-cell{% if day.is_today %} calendar-day-today{% endif %}{% if holiday_name(day.date) %} calendar-day-holiday{% endif %}">
                     {% for item in day.hours[hour] %}
                     {% set event = item.event %}
                     {% set event_title = event.occurrence_at | datetime ~ ' — ' ~ event.name ~ (' — ' ~ event.machine_type if event.machine_type else '') ~ ' — ' ~ event.event_type ~ ' — ' ~ event.description %}
@@ -140,8 +144,9 @@
                 <div class="calendar-grid">
                     <div class="calendar-week-number">{{ week.number }}</div>
                     {% for day in week.days %}
-                    <div class="calendar-day{% if not day.in_month %} calendar-day-outside{% endif %}{% if day.events %} calendar-day-has-events{% endif %}{% if day.is_today %} calendar-day-today{% endif %}"{% if day.is_today %} aria-current="date"{% endif %}>
+                    <div class="calendar-day{% if not day.in_month %} calendar-day-outside{% endif %}{% if day.events %} calendar-day-has-events{% endif %}{% if day.is_today %} calendar-day-today{% endif %}{% if holiday_name(day.date) %} calendar-day-holiday{% endif %}"{% if holiday_name(day.date) %} title="{{ holiday_name(day.date) }}"{% endif %}{% if day.is_today %} aria-current="date"{% endif %}>
                         <span class="calendar-day-number">{{ day.date.day }}</span>
+                        {% if calendar_view == 'month' and holiday_name(day.date) %}<span class="calendar-holiday-label">{{ holiday_name(day.date) }}</span>{% endif %}
                         <div class="calendar-day-events">
                             {% for event in day.events %}
                             {% set event_title = event.occurrence_at | datetime ~ ' — ' ~ event.name ~ (' — ' ~ event.machine_type if event.machine_type else '') ~ ' — ' ~ event.event_type ~ ' — ' ~ event.description %}

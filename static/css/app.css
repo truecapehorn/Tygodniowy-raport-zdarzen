@@ -1438,3 +1438,37 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .machine-stats-badge.is-off { background: var(--border); color: var(--muted); }
 .machine-field-hint { display: block; margin-top: .25rem; font-size: .72rem; color: var(--muted); }
 .stats-excluded { margin: 0 0 .5rem; font-size: .8rem; color: var(--muted); }
+
+/* Dni wolne od pracy (config.json: HOLIDAYS_*) */
+:root {
+    --holiday-bg: var(--red-dim);
+    --holiday-fg: var(--red);
+}
+.calendar-day.calendar-day-holiday,
+.calendar-day.calendar-day-holiday.calendar-day-has-events,
+.calendar-hour-cell.calendar-day-holiday,
+.calendar-hour-row:nth-child(even) .calendar-hour-cell.calendar-day-holiday {
+    background: var(--holiday-bg);
+}
+.calendar-day-holiday .calendar-day-number { color: var(--holiday-fg); font-weight: 800; }
+.calendar-weekday.calendar-day-holiday:not(.calendar-day-today) { background: var(--holiday-bg); }
+.calendar-weekday.calendar-day-holiday:not(.calendar-day-today) strong { color: var(--holiday-fg); }
+.calendar-holiday-label {
+    display: block;
+    margin: .1rem 0 .2rem;
+    overflow: hidden;
+    color: var(--holiday-fg);
+    font-size: .66rem;
+    font-weight: 700;
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.calendar-weekday .calendar-holiday-label { max-width: 100%; text-align: center; }
+.calendar-holiday-banner {
+    padding: .45rem .75rem;
+    border: 1px solid var(--border);
+    background: var(--holiday-bg);
+    color: var(--holiday-fg);
+    font-weight: 700;
+}

@@ -923,6 +923,11 @@ def _load_config() -> dict[str, Any]:
         "REQUIRE_LOGIN": True,
         "AUTH_FILE": "auth.json",
         "TIMEZONE": "Europe/Warsaw",
+        "HOLIDAYS_ENABLED": True,
+        "HOLIDAYS_COUNTRY": "PL",
+        "HOLIDAYS_SUBDIV": None,
+        "HOLIDAYS_LANGUAGE": "pl",
+        "HOLIDAYS_EXTRA": {},
     }
     
     if CONFIG_FILE.exists():
@@ -1213,6 +1218,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.config["LABOR_RATE_PLN_PER_HOUR"] = config["LABOR_RATE_PLN_PER_HOUR"]
     app.config["REQUIRE_LOGIN"] = config["REQUIRE_LOGIN"]
     app.config["TIMEZONE"] = config["TIMEZONE"]
+    for holiday_key in (
+        "HOLIDAYS_ENABLED",
+        "HOLIDAYS_COUNTRY",
+        "HOLIDAYS_SUBDIV",
+        "HOLIDAYS_LANGUAGE",
+        "HOLIDAYS_EXTRA",
+    ):
+        app.config[holiday_key] = config[holiday_key]
     
     if test_config:
         app.config.update(test_config)
@@ -1265,6 +1278,54 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "current_user": current_user,
             "current_username": username or "Gościu",
         }
+
+    holiday_cache: dict[tuple, dict[date, str]] = {}
+
+    def _holidays_for_year(year: int) -> dict[date, str]:
+        """Dni wolne od pracy dla roku wg HOLIDAYS_* z config.json (z cache)."""
+        cfg = app.config
+        if not cfg.get("HOLIDAYS_ENABLED", True):
+            return {}
+        country = cfg.get("HOLIDAYS_COUNTRY") or ""
+        subdiv = cfg.get("HOLIDAYS_SUBDIV") or None
+        language = cfg.get("HOLIDAYS_LANGUAGE") or None
+        extra = cfg.get("HOLIDAYS_EXTRA") or {}
+        key = (year, country, subdiv, language, json.dumps(extra, sort_keys=True, default=str))
+        if key in holiday_cache:
+            return holiday_cache[key]
+        result: dict[date, str] = {}
+        if country:
+            try:
+                import holidays as holidays_lib
+
+                result = dict(holidays_lib.country_holidays(
+                    country, subdiv=subdiv, years=year, language=language,
+                ))
+            except Exception:  # brak biblioteki, nieznany kraj/region/język
+                app.logger.warning("Nie można wczytać dni wolnych dla %s/%s", country, subdiv)
+        for text, name in extra.items():
+            try:
+                extra_day = date.fromisoformat(str(text))
+            except ValueError:
+                continue
+            if extra_day.year == year:
+                result[extra_day] = str(name)
+        holiday_cache[key] = result
+        return result
+
+    @app.context_processor
+    def inject_holidays():
+        def holiday_name(day: date | str | None) -> str | None:
+            if isinstance(day, str):
+                try:
+                    day = date.fromisoformat(day)
+                except ValueError:
+                    return None
+            if day is None:
+                return None
+            return _holidays_for_year(day.year).get(day)
+
+        return {"holiday_name": holiday_name}
 
     with app.app_context():
         init_db()

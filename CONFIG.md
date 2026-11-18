@@ -19,7 +19,12 @@ Jeśli plik `config.json` nie istnieje, aplikacja będzie używać wartości dom
   "MAX_UPLOAD_SIZE_MB": 500,
   "REQUIRE_LOGIN": true,
   "AUTH_FILE": "auth.json",
-  "TIMEZONE": "Europe/Warsaw"
+  "TIMEZONE": "Europe/Warsaw",
+  "HOLIDAYS_ENABLED": true,
+  "HOLIDAYS_COUNTRY": "PL",
+  "HOLIDAYS_SUBDIV": null,
+  "HOLIDAYS_LANGUAGE": "pl",
+  "HOLIDAYS_EXTRA": {}
 }
 ```
 
@@ -86,6 +91,31 @@ Jeśli plik `config.json` nie istnieje, aplikacja będzie używać wartości dom
 - **Typ:** string (nazwa strefy IANA)
 - **Domyślnie:** `Europe/Warsaw`
 - **Opis:** Strefa używana do wyświetlania dat w eksporcie i dzienniku aktywności, niezależnie od strefy systemu operacyjnego
+
+### HOLIDAYS_ENABLED
+- **Typ:** boolean
+- **Domyślnie:** `true`
+- **Opis:** Włącza oznaczanie dni wolnych od pracy we wszystkich kalendarzach (zdarzeń i planowania)
+
+### HOLIDAYS_COUNTRY
+- **Typ:** string (kod kraju ISO 3166-1 alfa-2)
+- **Domyślnie:** `PL`
+- **Opis:** Kraj, dla którego wyświetlane są święta ustawowe (np. `PL`, `DE`, `CZ`, `GB`, `US`). Wymaga pakietu `holidays`. Przy nieznanym kodzie kalendarze działają normalnie, bez oznaczeń (ostrzeżenie w logu)
+
+### HOLIDAYS_SUBDIV
+- **Typ:** string lub `null`
+- **Domyślnie:** `null`
+- **Opis:** Opcjonalny region/kraj związkowy/stan, np. `"BY"` dla Bawarii (`HOLIDAYS_COUNTRY: "DE"`)
+
+### HOLIDAYS_LANGUAGE
+- **Typ:** string (kod języka)
+- **Domyślnie:** `pl`
+- **Opis:** Język nazw świąt. Jeśli dany kraj nie ma tłumaczenia, użyty zostanie język domyślny biblioteki
+
+### HOLIDAYS_EXTRA
+- **Typ:** obiekt `{"RRRR-MM-DD": "Nazwa"}`
+- **Domyślnie:** `{}`
+- **Opis:** Własne dni wolne (np. zakładowe), dodawane do świąt ustawowych, np. `{"2026-12-24": "Wigilia (dzień wolny)"}`
 
 ## Przykłady konfiguracji
 
