@@ -77,6 +77,54 @@
     </div>
 </div>
 
+<div class="card" id="custom-holidays">
+    <div class="card-title">Własne dni wolne <small>Zielone w kalendarzach</small></div>
+    <form method="post" action="{{ url_for('admin_add_holiday') }}" autocomplete="off">
+        <div class="form-grid3">
+            <div class="field">
+                <label>Data</label>
+                <input type="date" name="holiday_date" required>
+            </div>
+            <div class="field">
+                <label>Nazwa</label>
+                <input type="text" name="name" maxlength="100" placeholder="np. Dzień zakładowy" required>
+            </div>
+            <label class="field permission-field"><input type="checkbox" name="recurring"> Powtarzaj co roku</label>
+        </div>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary btn-sm">Dodaj dzień wolny</button>
+        </div>
+    </form>
+    <div class="table-wrap u-margin-top-0-75rem">
+        <table>
+            <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Nazwa</th>
+                    <th>Powtarzanie</th>
+                    <th>Akcje</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for holiday in custom_holidays %}
+                <tr>
+                    <td>{{ holiday.holiday_date[8:10] }}.{{ holiday.holiday_date[5:7] }}{% if not holiday.recurring %}.{{ holiday.holiday_date[:4] }}{% endif %}</td>
+                    <td>{{ holiday.name }}</td>
+                    <td>{% if holiday.recurring %}Co roku{% else %}Jednorazowo{% endif %}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_delete_holiday', holiday_id=holiday.id) }}" class="u-display-inline">
+                            <button type="submit" class="btn btn-outline btn-danger btn-sm" onclick="return confirm('Usunąć dzień wolny?');">Usuń</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr class="empty-row"><td colspan="4">Brak własnych dni wolnych.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-title">
         Ostatnie zdarzenia

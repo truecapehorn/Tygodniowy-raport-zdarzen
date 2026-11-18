@@ -391,6 +391,15 @@ CREATE TABLE IF NOT EXISTS record_trash (
     restored_by_username TEXT
 );
 
+CREATE TABLE IF NOT EXISTS custom_holidays (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holiday_date TEXT NOT NULL,
+    name TEXT NOT NULL,
+    recurring INTEGER NOT NULL DEFAULT 0,
+    created_by_user_id INTEGER,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS scheduled_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id INTEGER NOT NULL,
@@ -1279,10 +1288,21 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "current_username": username or "Gościu",
         }
 
-    holiday_cache: dict[tuple, dict[date, str]] = {}
+    holiday_cache: dict[tuple, dict[date, dict[str, Any]]] = {}
 
-    def _holidays_for_year(year: int) -> dict[date, str]:
-        """Dni wolne od pracy dla roku wg HOLIDAYS_* z config.json (z cache)."""
+    def _parse_custom_day(text: str, year: int) -> date | None:
+        """Klucz HOLIDAYS_EXTRA: "RRRR-MM-DD" (jednorazowo) lub "MM-DD" (co roku)."""
+        text = str(text).strip()
+        try:
+            if re.fullmatch(r"\d{2}-\d{2}", text):
+                return date.fromisoformat(f"{year:04d}-{text}")
+            parsed = date.fromisoformat(text)
+        except ValueError:
+            return None
+        return parsed if parsed.year == year else None
+
+    def _holidays_for_year(year: int) -> dict[date, dict[str, Any]]:
+        """Dni wolne dla roku: święta ustawowe (HOLIDAYS_COUNTRY) i własne (HOLIDAYS_EXTRA)."""
         cfg = app.config
         if not cfg.get("HOLIDAYS_ENABLED", True):
             return {}
@@ -1293,29 +1313,56 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         key = (year, country, subdiv, language, json.dumps(extra, sort_keys=True, default=str))
         if key in holiday_cache:
             return holiday_cache[key]
-        result: dict[date, str] = {}
+        result: dict[date, dict[str, Any]] = {}
         if country:
             try:
                 import holidays as holidays_lib
 
-                result = dict(holidays_lib.country_holidays(
+                for day, name in holidays_lib.country_holidays(
                     country, subdiv=subdiv, years=year, language=language,
-                ))
+                ).items():
+                    result[day] = {"name": str(name), "custom": False}
             except Exception:  # brak biblioteki, nieznany kraj/region/język
                 app.logger.warning("Nie można wczytać dni wolnych dla %s/%s", country, subdiv)
         for text, name in extra.items():
-            try:
-                extra_day = date.fromisoformat(str(text))
-            except ValueError:
+            custom_day = _parse_custom_day(text, year)
+            if custom_day is None:
                 continue
-            if extra_day.year == year:
-                result[extra_day] = str(name)
+            if custom_day in result:  # święto ustawowe ma pierwszeństwo (czerwone)
+                result[custom_day]["name"] += f" / {name}"
+            else:
+                result[custom_day] = {"name": str(name), "custom": True}
         holiday_cache[key] = result
         return result
 
     @app.context_processor
     def inject_holidays():
-        def holiday_name(day: date | str | None) -> str | None:
+        def _db_custom_index() -> tuple[dict[date, list[str]], dict[tuple[int, int], list[str]]]:
+            """Własne dni z bazy (panel admina), wczytywane raz na żądanie."""
+            cached = g.get("custom_holiday_index")
+            if cached is not None:
+                return cached
+            exact: dict[date, list[str]] = {}
+            yearly: dict[tuple[int, int], list[str]] = {}
+            try:
+                rows = get_db().execute(
+                    "SELECT holiday_date, name, recurring FROM custom_holidays ORDER BY holiday_date, id"
+                ).fetchall()
+            except sqlite3.Error:
+                rows = []
+            for row in rows:
+                try:
+                    row_day = date.fromisoformat(row["holiday_date"])
+                except ValueError:
+                    continue
+                if row["recurring"]:
+                    yearly.setdefault((row_day.month, row_day.day), []).append(row["name"])
+                else:
+                    exact.setdefault(row_day, []).append(row["name"])
+            g.custom_holiday_index = (exact, yearly)
+            return g.custom_holiday_index
+
+        def _lookup(day: date | str | None) -> dict[str, Any] | None:
             if isinstance(day, str):
                 try:
                     day = date.fromisoformat(day)
@@ -1323,9 +1370,26 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     return None
             if day is None:
                 return None
-            return _holidays_for_year(day.year).get(day)
+            info = _holidays_for_year(day.year).get(day)
+            exact, yearly = _db_custom_index()
+            names = exact.get(day, []) + yearly.get((day.month, day.day), [])
+            if not names:
+                return info
+            if info:
+                return {"name": " / ".join([info["name"], *names]), "custom": info["custom"]}
+            return {"name": " / ".join(names), "custom": True}
 
-        return {"holiday_name": holiday_name}
+        def holiday_name(day: date | str | None) -> str | None:
+            info = _lookup(day)
+            return info["name"] if info else None
+
+        def holiday_class(day: date | str | None) -> str:
+            info = _lookup(day)
+            if not info:
+                return ""
+            return "calendar-day-holiday calendar-day-holiday-custom" if info["custom"] else "calendar-day-holiday"
+
+        return {"holiday_name": holiday_name, "holiday_class": holiday_class}
 
     with app.app_context():
         init_db()
@@ -1458,6 +1522,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "admin_users.html",
             users=users,
             edit_user=edit_user,
+            custom_holidays=db.execute(
+                "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
+            ).fetchall(),
             recent_activity=get_user_history(
                 activity_per_page,
                 (activity_page - 1) * activity_per_page,
@@ -1469,6 +1536,69 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             activity_sort=activity_sort,
             activity_direction=activity_direction,
         )
+
+    @app.route("/admin/holidays", methods=["POST"])
+    def admin_add_holiday():
+        if not session.get("role") == "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        holiday_date = (request.form.get("holiday_date") or "").strip()
+        name = " ".join((request.form.get("name") or "").split())
+        try:
+            date.fromisoformat(holiday_date)
+        except ValueError:
+            flash("Podaj poprawną datę dnia wolnego.", "error")
+            return redirect(url_for("admin_users", _anchor="custom-holidays"))
+        if not name or len(name) > 100:
+            flash("Podaj nazwę dnia wolnego (maks. 100 znaków).", "error")
+            return redirect(url_for("admin_users", _anchor="custom-holidays"))
+        recurring = 1 if request.form.get("recurring") else 0
+        db = get_db()
+        cursor = db.execute(
+            """
+            INSERT INTO custom_holidays(holiday_date, name, recurring, created_by_user_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                holiday_date,
+                name,
+                recurring,
+                session.get("user_id"),
+                datetime.now(UTC).isoformat(timespec="seconds"),
+            ),
+        )
+        db.commit()
+        log_user_activity(
+            "create_holiday",
+            f"Dodano własny dzień wolny {holiday_date}: {name}" + (" (co roku)" if recurring else ""),
+            target_type="holiday",
+            target_id=cursor.lastrowid,
+            user_id=session.get("user_id"),
+        )
+        flash("Dzień wolny został dodany.", "success")
+        return redirect(url_for("admin_users", _anchor="custom-holidays"))
+
+    @app.route("/admin/holidays/<int:holiday_id>/delete", methods=["POST"])
+    def admin_delete_holiday(holiday_id: int):
+        if not session.get("role") == "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        db = get_db()
+        row = db.execute("SELECT * FROM custom_holidays WHERE id = ?", (holiday_id,)).fetchone()
+        if row is None:
+            flash("Nie znaleziono dnia wolnego.", "error")
+        else:
+            db.execute("DELETE FROM custom_holidays WHERE id = ?", (holiday_id,))
+            db.commit()
+            log_user_activity(
+                "delete_holiday",
+                f"Usunięto własny dzień wolny {row['holiday_date']}: {row['name']}",
+                target_type="holiday",
+                target_id=holiday_id,
+                user_id=session.get("user_id"),
+            )
+            flash("Dzień wolny został usunięty.", "success")
+        return redirect(url_for("admin_users", _anchor="custom-holidays"))
 
     @app.route("/admin/machines")
     def admin_machines():

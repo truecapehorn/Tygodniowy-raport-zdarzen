@@ -113,9 +113,9 @@ Jeśli plik `config.json` nie istnieje, aplikacja będzie używać wartości dom
 - **Opis:** Język nazw świąt. Jeśli dany kraj nie ma tłumaczenia, użyty zostanie język domyślny biblioteki
 
 ### HOLIDAYS_EXTRA
-- **Typ:** obiekt `{"RRRR-MM-DD": "Nazwa"}`
+- **Typ:** obiekt `{"data": "Nazwa"}`
 - **Domyślnie:** `{}`
-- **Opis:** Własne dni wolne (np. zakładowe), dodawane do świąt ustawowych, np. `{"2026-12-24": "Wigilia (dzień wolny)"}`
+- **Opis:** Własne dni wolne (np. zakładowe), oznaczane w kalendarzach na **zielono** (święta ustawowe są czerwone). Klucz to `"RRRR-MM-DD"` (jednorazowo) albo `"MM-DD"` (powtarzane co roku), np. `{"2026-12-24": "Wigilia (dzień wolny)", "05-02": "Dzień zakładowy"}`. Jeśli data pokrywa się ze świętem ustawowym, dzień pozostaje czerwony, a nazwy są łączone. Działa także przy pustym `HOLIDAYS_COUNTRY`. Własne dni można też dodawać i usuwać bez edycji pliku, w panelu administratora (`/admin/users`, sekcja „Własne dni wolne”) - są wtedy zapisane w bazie i działają razem z wpisami z `HOLIDAYS_EXTRA`
 
 ## Przykłady konfiguracji
 

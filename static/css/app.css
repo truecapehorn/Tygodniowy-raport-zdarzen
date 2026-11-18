@@ -1450,6 +1450,7 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .calendar-hour-row:nth-child(even) .calendar-hour-cell.calendar-day-holiday {
     background: var(--holiday-bg);
 }
+.calendar-day-holiday-custom { --holiday-bg: var(--green-dim); --holiday-fg: var(--green); }
 .calendar-day-holiday .calendar-day-number { color: var(--holiday-fg); font-weight: 800; }
 .calendar-weekday.calendar-day-holiday:not(.calendar-day-today) { background: var(--holiday-bg); }
 .calendar-weekday.calendar-day-holiday:not(.calendar-day-today) strong { color: var(--holiday-fg); }
