@@ -2907,7 +2907,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return redirect(url_for("index"))
         return redirect(url_for("data_page"), code=301 if request.method == "GET" else 308)
 
-    @app.route("/admin/data", methods=["GET", "POST"])
+    @app.route("/admin/settings", methods=["GET", "POST"])
     def data_page():
         if not app.config.get("TESTING") and session.get("role") != "admin":
             flash("Brak uprawnień administratora.", "error")
@@ -2934,6 +2934,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
             ).fetchall(),
         )
+
+    @app.route("/admin/data", methods=["GET", "POST"])
+    def legacy_admin_data_page():
+        if not app.config.get("TESTING") and session.get("role") != "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        return redirect(url_for("data_page"), code=301 if request.method == "GET" else 308)
 
     @app.route("/export")
     def export_data():

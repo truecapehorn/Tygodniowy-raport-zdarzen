@@ -62,10 +62,9 @@
         </div>
     </section>
     {% endif %}
-</div>
 
-<div class="card" id="custom-holidays">
-    <div class="card-title">Własne dni wolne <small>Zielone w kalendarzach</small></div>
+<section class="card" id="custom-holidays">
+    <div class="card-title">Własne dni wolne <small>Ustawienia kalendarzy</small></div>
     <form method="post" action="{{ url_for('admin_add_holiday') }}" autocomplete="off">
         <div class="form-grid3">
             <div class="field">
@@ -116,6 +115,7 @@
             </tbody>
         </table>
     </div>
+</section>
 </div>
 
 {% endblock %}

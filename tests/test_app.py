@@ -216,7 +216,7 @@ class RepairReportAppTests(unittest.TestCase):
         client = app.test_client()
 
         self.assertEqual(client.get("/").status_code, 200)
-        data_page = client.get("/admin/data")
+        data_page = client.get("/admin/settings")
         self.assertEqual(data_page.status_code, 302)
         self.assertEqual(data_page.headers["Location"], "/")
 
@@ -1626,7 +1626,7 @@ class RepairReportAppTests(unittest.TestCase):
             session["logged_in"] = True
             session["role"] = "admin"
 
-        data_page = self.client.get("/admin/data").get_data(as_text=True)
+        data_page = self.client.get("/admin/settings").get_data(as_text=True)
         machines_page = self.client.get("/admin/machines").get_data(as_text=True)
 
         self.assertIn("Import / export bazy maszyn", data_page)
@@ -2614,7 +2614,7 @@ class RepairReportAppTests(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.request.path, "/admin/data")
+        self.assertEqual(response.request.path, "/admin/settings")
         self.assertIn("Dodano: 1, zaktualizowano: 1, pominięto: 0", response.get_data(as_text=True))
 
         with self.app.app_context():

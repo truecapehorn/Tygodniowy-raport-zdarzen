@@ -204,16 +204,23 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         self.assertIn("poprawną datę końcową", bad.get_data(as_text=True))
         long = client.post("/admin/holidays", data={"holiday_date": "2026-01-01", "end_date": "2027-12-31", "name": "X"}, follow_redirects=True)
         self.assertIn("maksymalnie 366", long.get_data(as_text=True))
-        html = client.get("/admin/data").get_data(as_text=True)
+        html = client.get("/admin/settings").get_data(as_text=True)
         self.assertIn("Brak własnych dni wolnych.", html)
 
     def test_holidays_are_on_settings_page_only(self):
         client = self.make_admin_client()
-        settings_html = client.get("/admin/data").get_data(as_text=True)
+        settings_html = client.get("/admin/settings").get_data(as_text=True)
         users_html = client.get("/admin/users").get_data(as_text=True)
         self.assertIn("Własne dni wolne", settings_html)
         self.assertIn("Import, eksport i dni wolne", settings_html)
+        self.assertIn("Ustawienia kalendarzy", settings_html)
         self.assertNotIn("Własne dni wolne", users_html)
+
+    def test_old_settings_url_redirects_to_new_url(self):
+        client = self.make_admin_client()
+        response = client.get("/admin/data")
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(response.headers["Location"], "/admin/settings")
 
     def test_admin_list_shows_range(self):
         client = self.make_admin_client()
