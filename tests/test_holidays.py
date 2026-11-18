@@ -213,7 +213,8 @@ class AdminCustomHolidaysTests(HolidayTestBase):
         users_html = client.get("/admin/users").get_data(as_text=True)
         self.assertIn("Własne dni wolne", settings_html)
         self.assertIn("Import, eksport i dni wolne", settings_html)
-        self.assertIn("Ustawienia kalendarzy", settings_html)
+        self.assertIn('card-title u-text-transform-none">Własne dni wolne', settings_html)
+        self.assertIn("Dodaj własne dni wolne", settings_html)
         self.assertNotIn("Własne dni wolne", users_html)
 
     def test_old_settings_url_redirects_to_new_url(self):
