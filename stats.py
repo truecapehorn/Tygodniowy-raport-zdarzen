@@ -13,16 +13,16 @@ Definitions used by the panel
                  It uses ``downtime_hours`` (including any manual adjustment).
 * MTBF         - mean *operating* time between the end of one failure and the start of
                  the next failure of the same machine (intervals ending in the period).
-                 The calendar interval is scaled by the machine's daily working time
-                 (``shifts_per_day`` x 8 h out of 24 h; 1 shift by default). Weekends and
-                 holidays are not subtracted.
+                 Only the part of the interval inside the machine's daily working window
+                 counts: it starts at ``work_start_hour`` and lasts ``shifts_per_day`` x 8 h
+                 (default 1 shift from 07:00). Weekends and holidays are not subtracted.
 * Plan         - planned events (``Własne`` excluded): done / (done + overdue).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable
 
 FAILURE_TYPE = "Awaria"
@@ -32,6 +32,7 @@ PRESETS = (*PRESET_WEEKS, "ytd", "all", "custom")
 DEFAULT_PRESET = "12w"
 SHIFT_HOURS = 8
 DEFAULT_SHIFTS = 1
+DEFAULT_WORK_START_HOUR = 7
 MAX_SHIFTS = 3
 PARETO_LIMIT = 10
 OVERDUE_LIMIT = 8
@@ -74,9 +75,37 @@ def normalize_shifts(value: Any) -> int:
     return shifts if 1 <= shifts <= MAX_SHIFTS else DEFAULT_SHIFTS
 
 
-def operating_hours(calendar_hours: float, shifts: Any) -> float:
-    """Part of a calendar interval during which the machine is expected to work."""
-    return calendar_hours * min(normalize_shifts(shifts) * SHIFT_HOURS, 24) / 24
+def normalize_start_hour(value: Any) -> int:
+    """Hour (0..23) at which the machine's working window starts; invalid values mean 07:00."""
+    try:
+        hour = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_WORK_START_HOUR
+    return hour if 0 <= hour <= 23 else DEFAULT_WORK_START_HOUR
+
+
+def working_hours_between(start: datetime, end: datetime, start_hour: Any = None, shifts: Any = None) -> float:
+    """Hours of ``start..end`` that fall inside the machine's daily working window.
+
+    The window begins at ``start_hour`` and lasts ``shifts`` x 8 h, so it may run past midnight
+    (e.g. one shift from 22:00 works until 06:00 the next day). Three shifts cover the whole day.
+    """
+    if end <= start:
+        return 0.0
+    window_hours = min(normalize_shifts(shifts) * SHIFT_HOURS, 24)
+    if window_hours >= 24:
+        return (end - start).total_seconds() / 3600
+    hour = normalize_start_hour(start_hour)
+    total = 0.0
+    day = start.date() - timedelta(days=1)  # a window that began the day before may still be running
+    while day <= end.date():
+        window_start = datetime.combine(day, time(hour))
+        low = max(window_start, start)
+        high = min(window_start + timedelta(hours=window_hours), end)
+        if high > low:
+            total += (high - low).total_seconds()
+        day += timedelta(days=1)
+    return total / 3600
 
 
 def _parse_iso_date(value: Any) -> date | None:
@@ -182,7 +211,7 @@ def bucket_key(moment: date, grouping: str) -> tuple[int, int]:
 def failure_intervals(records: Iterable[dict[str, Any]]) -> list[tuple[date, int, float]]:
     """Uptime intervals ``(next_failure_date, machine_id, hours)`` between consecutive failures per machine.
 
-    ``hours`` are operating hours: the calendar gap scaled by the machine's ``shifts_per_day``.
+    ``hours`` are operating hours: the part of the calendar gap inside the machine's working window.
     """
     by_machine: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
@@ -195,8 +224,10 @@ def failure_intervals(records: Iterable[dict[str, Any]]) -> list[tuple[date, int
             previous_end = previous.get("repaired_at")
             if not previous_end or previous_end < previous["occurrence_at"]:
                 previous_end = previous["occurrence_at"]
-            calendar_hours = max(0.0, (current["occurrence_at"] - previous_end).total_seconds() / 3600)
-            hours = operating_hours(calendar_hours, current.get("shifts_per_day"))
+            hours = working_hours_between(
+                previous_end, current["occurrence_at"],
+                current.get("work_start_hour"), current.get("shifts_per_day"),
+            )
             intervals.append((current["occurrence_at"].date(), machine_id, hours))
     return intervals
 
@@ -284,7 +315,7 @@ def compute_stats(
     """Build the whole payload of the statistics panel.
 
     ``records``: dicts with machine_id, machine_name, machine_type, serial_number, event_type,
-    occurrence_at, repaired_at (datetime | None), shifts_per_day (1-3, default 1; scales MTBF),
+    occurrence_at, repaired_at (datetime | None), shifts_per_day (1-3, default 1) and work_start_hour (0-23, default 7) (working window for MTBF),
     downtime_hours (used for downtime and MTTR)
     and the four cost columns + total_cost.
     ``scheduled``: dicts with machine_id, machine_name, machine_type, event_type, description,
@@ -354,6 +385,7 @@ def compute_stats(
             "machine_type": item["machine_type"],
             "serial_number": item["serial_number"],
             "shifts_per_day": normalize_shifts(item.get("shifts_per_day")),
+            "work_start_hour": normalize_start_hour(item.get("work_start_hour")),
             "label": machine_label(item["machine_name"], item["machine_type"]),
             "events": 0, "failures": 0, "downtime_h": 0.0, "closed": 0, "closed_downtime_h": 0.0,
             "cost_total": 0.0, "last_failure": None,
@@ -382,6 +414,7 @@ def compute_stats(
             "machine_type": row["machine_type"],
             "serial_number": row["serial_number"],
             "shifts_per_day": row["shifts_per_day"],
+            "work_start_hour": row["work_start_hour"],
             "label": row["label"],
             "events": row["events"],
             "failures": row["failures"],
@@ -441,7 +474,7 @@ def compute_stats(
             "grouping": grouping,
             "machine_id": machine_id,
             "record_count": current_metrics["record_count"],
-            "mtbf_note": "MTBF liczony w godzinach pracy maszyny (liczba zmian × 8 h na dobę, ustawiana w panelu maszyn; domyślnie 1 zmiana). Weekendy i święta nie są odejmowane.",
+            "mtbf_note": "MTBF liczony w godzinach pracy maszyny (okno pracy: godzina startu i liczba zmian × 8 h, ustawiane w panelu maszyn; domyślnie 1 zmiana od 7:00). Weekendy i święta nie są odejmowane.",
         },
         "kpis": build_kpis(current_metrics, previous_metrics),
         "buckets": bucket_payload,

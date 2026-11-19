@@ -11,12 +11,13 @@ from stats import (
     failure_intervals,
     previous_range,
     resolve_range,
+    working_hours_between,
 )
 
 NOW = datetime(2026, 11, 14, 12, 0)
 
 
-def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=0.0, shifts=3, **costs):
+def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=0.0, shifts=3, start_hour=7, **costs):
     # Domyślnie 3 zmiany (24 h/dobę): czas pracy = czas kalendarzowy, więc proste liczby w testach zostają czytelne.
     material = costs.get("material", 0.0)
     spare_parts = costs.get("spare_parts", 0.0)
@@ -33,6 +34,7 @@ def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=
         "repaired_at": repaired,
         "downtime_hours": downtime,
         "shifts_per_day": shifts,
+        "work_start_hour": start_hour,
         "material_cost": material,
         "spare_parts_cost": spare_parts,
         "service_cost": service,
@@ -74,27 +76,53 @@ class StatsCalculationTests(unittest.TestCase):
         self.assertEqual(sorted(round(hours, 2) for _, _, hours in intervals), [48.0, 52.0])
         self.assertTrue(all(machine_id == 1 for _, machine_id, _ in intervals))
 
-    def test_mtbf_is_scaled_by_machine_shifts(self):
-        # Odstęp kalendarzowy 48 h i 52 h (średnio 50 h) -> 1 zmiana = 1/3, 2 zmiany = 2/3 doby.
-        for shifts, expected in ((1, 16.67), (2, 33.33), (3, 50.0)):
-            records = [
-                record(item["id"], item["machine_id"], item["event_type"], item["occurrence_at"],
-                       item["repaired_at"], item["downtime_hours"], shifts=shifts)
-                for item in self.sample_records()
-            ]
-            payload = compute_stats(records, [], preset="4w", now=NOW)
+    def with_window(self, shifts, start_hour=7):
+        return [
+            record(item["id"], item["machine_id"], item["event_type"], item["occurrence_at"],
+                   item["repaired_at"], item["downtime_hours"], shifts=shifts, start_hour=start_hour)
+            for item in self.sample_records()
+        ]
+
+    def test_mtbf_counts_only_working_window_of_machine(self):
+        # Odstępy kalendarzowe 48 h i 52 h; okno pracy zaczyna się o 7:00.
+        # 1 zmiana (7-15): 16 h i 20 h; 2 zmiany (7-23): 32 h i 36 h; 3 zmiany: całą dobę.
+        for shifts, expected in ((1, 18.0), (2, 34.0), (3, 50.0)):
+            payload = compute_stats(self.with_window(shifts), [], preset="4w", now=NOW)
             self.assertEqual(kpi(payload, "mtbf_h")["value"], expected)
             machine = next(row for row in payload["machines"] if row["machine_id"] == 1)
             self.assertEqual(machine["mtbf_h"], expected)
             self.assertEqual(machine["shifts_per_day"], shifts)
 
-    def test_missing_or_invalid_shifts_default_to_one_shift(self):
+    def test_mtbf_depends_on_window_start_hour(self):
+        payload = compute_stats(self.with_window(1, start_hour=6), [], preset="4w", now=NOW)
+        self.assertEqual(kpi(payload, "mtbf_h")["value"], 17.5)  # 6-14: 16 h i 19 h
+        self.assertEqual(payload["machines"][0]["work_start_hour"], 6)
+
+    def test_missing_or_invalid_window_defaults_to_one_shift_from_seven(self):
         for value in (None, 0, 4, "x"):
             records = self.sample_records()
             for item in records:
                 item["shifts_per_day"] = value
+                item["work_start_hour"] = None
             payload = compute_stats(records, [], preset="4w", now=NOW)
-            self.assertEqual(kpi(payload, "mtbf_h")["value"], 16.67)
+            self.assertEqual(kpi(payload, "mtbf_h")["value"], 18.0)
+
+    def test_working_hours_between_for_one_shift(self):
+        start, end = datetime(2026, 10, 19, 13, 0), datetime(2026, 10, 20, 11, 36)
+        self.assertEqual(round(working_hours_between(start, end, 7, 1), 2), 6.6)   # 7-15
+        self.assertEqual(round(working_hours_between(start, end, 6, 1), 2), 6.6)   # 6-14
+        self.assertEqual(round(working_hours_between(start, end, 6, 2), 2), 14.6)  # 6-22: 9 h + 5,6 h
+        self.assertEqual(round(working_hours_between(start, end, 22, 1), 2), 8.0)  # 22-6 przez północ
+        self.assertEqual(round(working_hours_between(start, end, 7, 3), 2), 22.6)  # cała doba
+
+    def test_failure_outside_working_hours_counts_from_next_shift(self):
+        # Awaria po zmianie (15:00), naprawa następnego dnia o 10:00: licząc 6-14 tylko 4 h pracy.
+        self.assertEqual(
+            working_hours_between(datetime(2026, 11, 2, 15), datetime(2026, 11, 3, 10), 6, 1), 4.0
+        )
+        self.assertEqual(
+            working_hours_between(datetime(2026, 11, 2, 15), datetime(2026, 11, 2, 20), 6, 1), 0.0
+        )
 
     def test_kpis_for_current_period(self):
         payload = compute_stats(self.sample_records(), [], preset="4w", now=NOW)

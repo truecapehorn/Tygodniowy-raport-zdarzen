@@ -36,6 +36,14 @@ class DowntimeOverrideTests(unittest.TestCase):
             "SECRET_KEY": "test",
         })
         self.client = self.app.test_client()
+        # Maszyna pracuje całą dobę (3 zmiany), więc czas wykluczenia = różnica dat, jak w prostych przykładach testów.
+        with self.app.app_context():
+            db = get_db()
+            db.execute(
+                "INSERT INTO machines(name, machine_type, serial_number, shifts_per_day) VALUES (?, ?, ?, 3)",
+                ("REMS", "Magnum 380011", "060005-2012"),
+            )
+            db.commit()
 
     def tearDown(self):
         self.temp_dir.cleanup()

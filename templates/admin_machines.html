@@ -43,7 +43,8 @@
                     data-notes="{{ machine.notes or '' }}"
                     data-record-count="{{ machine.record_count }}"
                     data-include-in-stats="{{ 1 if machine.include_in_stats else 0 }}"
-                    data-shifts-per-day="{{ machine.shifts_per_day or 1 }}">
+                    data-shifts-per-day="{{ machine.shifts_per_day or 1 }}"
+                    data-work-start-hour="{{ machine.work_start_hour if machine.work_start_hour is not none else 7 }}">
                     <td>{{ machine.name }}</td>
                     <td>{{ machine.machine_type }}</td>
                     <td>{{ machine.serial_number }}</td>
@@ -124,7 +125,15 @@
                         <option value="2">2 zmiany (16 h/dobę)</option>
                         <option value="3">3 zmiany (24 h/dobę)</option>
                     </select>
-                    <small class="machine-field-hint">Na tej podstawie MTBF w statystykach liczony jest w godzinach pracy maszyny.</small>
+                </div>
+                <div class="field">
+                    <label for="machine-work-start-hour">Początek pracy maszyny</label>
+                    <select id="machine-work-start-hour" name="work_start_hour">
+                        {% for hour in range(24) %}
+                        <option value="{{ hour }}"{% if hour == 7 %} selected{% endif %}>{{ '%02d:00'|format(hour) }}</option>
+                        {% endfor %}
+                    </select>
+                    <small class="machine-field-hint">Okno pracy (np. 7:00–15:00 przy 1 zmianie) wpływa na „Wykluczenie z prod.” i MTBF. Zmiana przelicza automatycznie liczone czasy istniejących zdarzeń tej maszyny; ręcznie wpisane zostają.</small>
                 </div>
                 <div class="field">
                     <label for="machine-commissioning-date">Data uruchomienia</label>
@@ -234,6 +243,16 @@ function machineHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+function machineWorkWindow(startHour, shifts) {
+    const start = Number(startHour);
+    const count = Number(shifts);
+    if (startHour === '' || startHour === undefined || !count) return '';
+    const label = `${count} ${count === 1 ? 'zmiana' : 'zmiany'}`;
+    if (count >= 3) return `${label} (całą dobę)`;
+    const pad = hour => String(hour % 24).padStart(2, '0') + ':00';
+    return `${label} (${pad(start)}–${pad(start + count * 8)})`;
+}
+
 function machineDetails(row) {
     const data = row.dataset;
     const items = [
@@ -250,7 +269,7 @@ function machineDetails(row) {
         ['Dane sprzedawcy', data.sellerData],
         ['Uwagi', data.notes],
         ['Uwzględniana w statystykach', data.includeInStats === '0' ? 'Nie' : 'Tak'],
-        ['Liczba zmian', data.shiftsPerDay ? `${data.shiftsPerDay} (${Number(data.shiftsPerDay) * 8} h/dobę)` : ''],
+        ['Godziny pracy', machineWorkWindow(data.workStartHour, data.shiftsPerDay)],
         ['Powiązane wpisy', data.recordCount],
     ];
     return items.map(([label, value]) => `
@@ -402,6 +421,7 @@ function openMachineModal(row, editing = false) {
             'machine-notes': row.dataset.notes,
             'machine-include-in-stats': row.dataset.includeInStats,
             'machine-shifts-per-day': row.dataset.shiftsPerDay,
+            'machine-work-start-hour': row.dataset.workStartHour,
         };
         Object.entries(values).forEach(([id, value]) => {
             const field = document.getElementById(id);

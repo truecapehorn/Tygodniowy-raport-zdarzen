@@ -1,8 +1,12 @@
-// Wykluczenie z prod.[h]: domyślnie liczony z różnicy między datą wystąpienia
-// a datą naprawienia, ale użytkownik może wpisać własną wartość.
-// Pole oznaczone atrybutem data-downtime-hours; data-auto="1" = wartość podąża za datami.
+// Wykluczenie z prod.[h]: domyślnie liczone z dat wystąpienia i naprawienia, ale tylko w oknie pracy
+// wybranej maszyny (godzina startu + liczba zmian ustawiane w panelu maszyn). Wynik liczy serwer
+// (/api/downtime-hours), żeby reguła była w jednym miejscu. Użytkownik może wpisać własną wartość.
+// Pole oznaczone atrybutem data-downtime-hours; data-auto="1" = wartość podąża za datami i maszyną.
 (() => {
     const SCOPE = '#modal-edit, #main-form';
+    const DATE_FIELDS = '#ef-occ, #ef-rep, [name="occurrence_at"], [name="repaired_at"]';
+    const MACHINE_FIELDS = '#ef-machine, #ef-mtype, #ef-serial, [name="machine_name"], [name="machine_type"], [name="serial_number"]';
+    const requestTokens = new WeakMap();
 
     function parseDateTime(text) {
         const value = String(text ?? '').trim();
@@ -13,7 +17,12 @@
         return null;
     }
 
-    // Zwraca liczbę godzin (2 miejsca) albo '' gdy brak poprawnych dat / data naprawy nie jest późniejsza.
+    function isoLocal(date) {
+        const p = n => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
+    }
+
+    // Różnica kalendarzowa (zapas, gdy serwer jest niedostępny); '' gdy brak poprawnych dat.
     function diffHours(occurrence, repaired) {
         const start = parseDateTime(occurrence);
         const end = parseDateTime(repaired);
@@ -28,12 +37,47 @@
         return occ && rep && hours ? { occ, rep, hours } : null;
     }
 
-    const calculated = ({ occ, rep }) => diffHours(occ.value, rep.value);
-    const sameNumber = (a, b) => Number(String(a).replace(',', '.')) === Number(b);
+    function machineParams(scope) {
+        const value = selector => (scope.querySelector(selector)?.value || '').trim();
+        return {
+            machine_name: value('#ef-machine, [name="machine_name"]'),
+            machine_type: value('#ef-mtype, [name="machine_type"]'),
+            serial_number: value('#ef-serial, [name="serial_number"]'),
+        };
+    }
 
-    function refresh(scope) {
+    // Zwraca wyliczoną liczbę godzin jako tekst albo '' (brak dat / naprawa nie jest późniejsza).
+    async function calculate(scope, f) {
+        const start = parseDateTime(f.occ.value);
+        const end = parseDateTime(f.rep.value);
+        if (!start || !end || end <= start) return '';
+        const params = new URLSearchParams({
+            occurrence_at: isoLocal(start),
+            repaired_at: isoLocal(end),
+            ...machineParams(scope),
+        });
+        try {
+            const response = await fetch(`/api/downtime-hours?${params}`, { headers: { Accept: 'application/json' } });
+            if (!response.ok) throw new Error(response.status);
+            const data = await response.json();
+            return data.hours === null || data.hours === undefined ? '' : String(data.hours);
+        } catch (error) {
+            return diffHours(f.occ.value, f.rep.value);
+        }
+    }
+
+    const sameNumber = (a, b) => String(b) !== '' && Number(String(a).replace(',', '.')) === Number(b);
+
+    // Przelicza wartość automatyczną; zwraca ją, a w data-calc zapamiętuje do rozpoznania ręcznych zmian.
+    async function refresh(scope) {
         const f = fields(scope);
-        if (f && f.hours.dataset.auto !== '0') f.hours.value = calculated(f);
+        if (!f) return;
+        const token = (requestTokens.get(f.hours) || 0) + 1;
+        requestTokens.set(f.hours, token);
+        const calculated = await calculate(scope, f);
+        if (requestTokens.get(f.hours) !== token) return;  // nowsze zapytanie wyprzedziło to
+        f.hours.dataset.calc = calculated;
+        if (f.hours.dataset.auto !== '0') f.hours.value = calculated;
     }
 
     function dateTarget(el) {
@@ -43,10 +87,10 @@
         return el;
     }
 
-    function onDateEvent(event) {
+    function onInputEvent(event) {
         const target = dateTarget(event.target);
         const scope = target?.closest(SCOPE);
-        if (!scope || !target.matches('#ef-occ, #ef-rep, [name="occurrence_at"], [name="repaired_at"]')) return;
+        if (!scope || !target.matches(`${DATE_FIELDS}, ${MACHINE_FIELDS}`)) return;
         // inline oninput kopiuje datę z pickera do pola tekstowego, więc odczyt dopiero po nim
         setTimeout(() => refresh(scope), 0);
     }
@@ -54,11 +98,17 @@
     document.addEventListener('input', event => {
         const el = event.target;
         if (el.matches && el.matches('[data-downtime-hours]')) {
-            const f = fields(el.closest(SCOPE) || document);
-            if (f) el.dataset.auto = el.value.trim() === '' || sameNumber(el.value, calculated(f)) ? '1' : '0';
+            el.dataset.auto = el.value.trim() === '' || sameNumber(el.value, el.dataset.calc ?? '') ? '1' : '0';
             return;
         }
-        onDateEvent(event);
+        onInputEvent(event);
+    });
+    // Okno edycji nie ma jeszcze wyliczonej wartości: pobierz ją przy wejściu w pole (ręczna wartość zostaje).
+    document.addEventListener('focusin', event => {
+        const el = event.target;
+        if (el.matches && el.matches('[data-downtime-hours]') && el.dataset.calc === undefined) {
+            refresh(el.closest(SCOPE) || document);
+        }
     });
     document.addEventListener('change', event => {
         const el = event.target;
@@ -67,19 +117,21 @@
             refresh(el.closest(SCOPE) || document);
             return;
         }
-        onDateEvent(event);
+        onInputEvent(event);
     });
 
-    function initStatic() {
-        document.querySelectorAll('#main-form [data-downtime-hours]').forEach(hours => {
-            const f = fields(hours.closest('#main-form'));
-            if (!f) return;
-            hours.dataset.auto = hours.value.trim() === '' || sameNumber(hours.value, calculated(f)) ? '1' : '0';
-            refresh(hours.closest('#main-form'));
-        });
+    async function initStatic() {
+        for (const hours of document.querySelectorAll('#main-form [data-downtime-hours]')) {
+            const scope = hours.closest('#main-form');
+            const f = fields(scope);
+            if (!f) continue;
+            hours.dataset.calc = await calculate(scope, f);
+            hours.dataset.auto = hours.value.trim() === '' || sameNumber(hours.value, hours.dataset.calc) ? '1' : '0';
+            await refresh(scope);
+        }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initStatic);
     else initStatic();
 
-    window.DowntimeHours = { diffHours };
+    window.DowntimeHours = { diffHours, refresh };
 })();

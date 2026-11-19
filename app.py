@@ -57,7 +57,16 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from stats import DEFAULT_PRESET, PRESETS, compute_stats
+from stats import (
+    DEFAULT_PRESET,
+    DEFAULT_SHIFTS,
+    DEFAULT_WORK_START_HOUR,
+    PRESETS,
+    compute_stats,
+    normalize_shifts,
+    normalize_start_hour,
+    working_hours_between,
+)
 
 UTC = timezone.utc
 
@@ -312,6 +321,7 @@ CREATE TABLE IF NOT EXISTS machines (
     notes TEXT,
     include_in_stats INTEGER NOT NULL DEFAULT 1,
     shifts_per_day INTEGER NOT NULL DEFAULT 1,
+    work_start_hour INTEGER NOT NULL DEFAULT 7,
     UNIQUE(name, machine_type, serial_number)
 );
 
@@ -590,6 +600,9 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
     shifts_text = str(form.get("shifts_per_day", "")).strip()
     if shifts_text not in {"", "1", "2", "3"}:
         raise ValueError("Liczba zmian musi wynosić 1, 2 lub 3.")
+    work_start_text = str(form.get("work_start_hour", "")).strip()
+    if work_start_text not in {""} | {str(hour) for hour in range(24)}:
+        raise ValueError("Godzina rozpoczęcia pracy maszyny musi być liczbą od 0 do 23.")
 
     machine_data = {
         "name": name,
@@ -611,6 +624,8 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
         "include_in_stats": int(include_in_stats_text) if include_in_stats_text else None,
         # None = pole nie zostało przesłane (zachowaj dotychczasową wartość / domyślnie 1 zmiana).
         "shifts_per_day": int(shifts_text) if shifts_text else None,
+        # None = pole nie zostało przesłane (zachowaj dotychczasową wartość / domyślnie 7:00).
+        "work_start_hour": int(work_start_text) if work_start_text else None,
     }
     machine_data["warranty_end_date"] = calculate_warranty_end_date(
         machine_data["commissioning_date"], machine_data["warranty_period_months"]
@@ -844,10 +859,58 @@ def import_machine_workbook(
     return created, updated, skipped, warnings
 
 
-def calculate_downtime_hours(occurrence_at: datetime, repaired_at: datetime | None) -> float:
+def calculate_downtime_hours(
+    occurrence_at: datetime,
+    repaired_at: datetime | None,
+    schedule: tuple[int, int] | None = None,
+) -> float:
+    """Hours of exclusion between two dates.
+
+    ``schedule`` is ``(work_start_hour, shifts_per_day)`` of the machine: only the time inside its
+    daily working window counts. Without a schedule the plain calendar difference is returned.
+    """
     if not repaired_at or repaired_at <= occurrence_at:
         return 0.0
-    return round((repaired_at - occurrence_at).total_seconds() / 3600, 2)
+    if schedule is None:
+        return round((repaired_at - occurrence_at).total_seconds() / 3600, 2)
+    return round(working_hours_between(occurrence_at, repaired_at, *schedule), 2)
+
+
+def machine_schedule(machine_id: int) -> tuple[int, int]:
+    """``(work_start_hour, shifts_per_day)`` of a machine; defaults to one shift from 07:00."""
+    row = get_db().execute(
+        "SELECT work_start_hour, shifts_per_day FROM machines WHERE id = ?", (machine_id,)
+    ).fetchone()
+    if row is None:
+        return DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS
+    return normalize_start_hour(row["work_start_hour"]), normalize_shifts(row["shifts_per_day"])
+
+
+def _row_schedule(row: Any) -> tuple[int, int] | None:
+    keys = row.keys() if hasattr(row, "keys") else row
+    if "work_start_hour" in keys and "shifts_per_day" in keys:
+        return normalize_start_hour(row["work_start_hour"]), normalize_shifts(row["shifts_per_day"])
+    return None
+
+
+def recalculate_machine_downtime(db: sqlite3.Connection, machine_id: int | None = None) -> None:
+    """Refresh stored exclusion hours of records that follow the dates (no manual override)."""
+    query = """
+        SELECT r.id, r.occurrence_at, r.repaired_at, r.downtime_hours, m.work_start_hour, m.shifts_per_day
+        FROM repair_records r JOIN machines m ON m.id = r.machine_id
+        WHERE r.downtime_override IS NULL
+    """
+    params: tuple[Any, ...] = ()
+    if machine_id is not None:
+        query += " AND r.machine_id = ?"
+        params = (machine_id,)
+    for row in db.execute(query, params).fetchall():
+        occurrence_at = parse_datetime(row["occurrence_at"])
+        if occurrence_at is None:
+            continue
+        hours = calculate_downtime_hours(occurrence_at, parse_datetime(row["repaired_at"]), _row_schedule(row))
+        if abs(hours - float(row["downtime_hours"] or 0)) >= 0.005:
+            db.execute("UPDATE repair_records SET downtime_hours = ? WHERE id = ?", (hours, row["id"]))
 
 
 def validate_record_dates(occurrence_at: datetime, repaired_at: datetime | None) -> None:
@@ -878,7 +941,9 @@ def effective_downtime_hours(row: Any) -> float:
         return float(override)
     occurrence_at = parse_datetime(row["occurrence_at"])
     repaired_at = parse_datetime(row["repaired_at"])
-    return calculate_downtime_hours(occurrence_at, repaired_at) if occurrence_at else 0.0
+    if not occurrence_at:
+        return 0.0
+    return calculate_downtime_hours(occurrence_at, repaired_at, _row_schedule(row))
 
 
 class _QueueZipWriter:
@@ -1733,8 +1798,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 INSERT INTO machines(
                     name, machine_type, serial_number, machine_category, commissioning_date,
                     warranty_period_months, warranty_end_date, power, power_unit,
-                    protection_a, seller_data, notes, include_in_stats, shifts_per_day
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    protection_a, seller_data, notes, include_in_stats, shifts_per_day, work_start_hour
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     machine["name"],
@@ -1751,6 +1816,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["notes"],
                     1 if machine["include_in_stats"] is None else machine["include_in_stats"],
                     1 if machine["shifts_per_day"] is None else machine["shifts_per_day"],
+                    DEFAULT_WORK_START_HOUR if machine["work_start_hour"] is None else machine["work_start_hour"],
                 ),
             )
             db.commit()
@@ -1788,7 +1854,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     commissioning_date = ?, warranty_period_months = ?, warranty_end_date = ?,
                     power = ?, power_unit = ?, protection_a = ?, seller_data = ?, notes = ?,
                     include_in_stats = COALESCE(?, include_in_stats),
-                    shifts_per_day = COALESCE(?, shifts_per_day)
+                    shifts_per_day = COALESCE(?, shifts_per_day),
+                    work_start_hour = COALESCE(?, work_start_hour)
                 WHERE id = ?
                 """,
                 (
@@ -1806,12 +1873,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["notes"],
                     machine["include_in_stats"],
                     machine["shifts_per_day"],
+                    machine["work_start_hour"],
                     machine_id,
                 ),
             )
             if cursor.rowcount == 0:
                 flash("Maszyna nie istnieje.", "error")
                 return redirect(url_for("admin_machines"))
+            # Zmiana okna pracy zmienia automatycznie liczone czasy wykluczenia z produkcji.
+            recalculate_machine_downtime(db, machine_id)
             db.commit()
         except ValueError as exc:
             flash(str(exc), "error")
@@ -3195,12 +3265,30 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             }
         )
 
+    @app.route("/api/downtime-hours")
+    def downtime_hours_api():
+        """Automatic exclusion time for the given dates and machine (its working window applies)."""
+        occurrence_at = parse_datetime(request.args.get("occurrence_at"))
+        repaired_at = parse_datetime(request.args.get("repaired_at"))
+        if not occurrence_at or not repaired_at or repaired_at <= occurrence_at:
+            return jsonify({"hours": None})
+        row = get_db().execute(
+            "SELECT id FROM machines WHERE name = ? AND machine_type = ? AND serial_number = ?",
+            (
+                request.args.get("machine_name", "").strip(),
+                request.args.get("machine_type", "").strip(),
+                request.args.get("serial_number", "").strip(),
+            ),
+        ).fetchone()
+        schedule = machine_schedule(int(row["id"])) if row else (DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS)
+        return jsonify({"hours": calculate_downtime_hours(occurrence_at, repaired_at, schedule)})
+
     @app.route("/api/record/<int:record_id>")
     def record_details_api(record_id: int):
         db = get_db()
         row = db.execute(
             """
-            SELECT r.*, m.name, m.machine_type, m.serial_number
+            SELECT r.*, m.name, m.machine_type, m.serial_number, m.work_start_hour, m.shifts_per_day
             FROM repair_records r
             JOIN machines m ON m.id = r.machine_id
             WHERE r.id = ?
@@ -3231,7 +3319,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         db = get_db()
         row = db.execute(
             """
-            SELECT r.*, m.name, m.machine_type, m.serial_number
+            SELECT r.*, m.name, m.machine_type, m.serial_number, m.work_start_hour, m.shifts_per_day
             FROM repair_records r JOIN machines m ON m.id = r.machine_id
             WHERE r.id = ?
             """,
@@ -3657,6 +3745,7 @@ def init_db() -> None:
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
     }
+    work_window_added = "work_start_hour" not in machine_columns
     for column, column_type in (
         ("machine_category", "TEXT"),
         ("commissioning_date", "TEXT"),
@@ -3669,6 +3758,7 @@ def init_db() -> None:
         ("notes", "TEXT"),
         ("include_in_stats", "INTEGER NOT NULL DEFAULT 1"),
         ("shifts_per_day", "INTEGER NOT NULL DEFAULT 1"),
+        ("work_start_hour", "INTEGER NOT NULL DEFAULT 7"),
     ):
         if column not in machine_columns:
             db.execute(f"ALTER TABLE machines ADD COLUMN {column} {column_type}")
@@ -3756,6 +3846,9 @@ def init_db() -> None:
         """
     )
     materialize_completed_scheduled_events()
+    if work_window_added:
+        # Okna pracy maszyn pojawiły się dopiero teraz: automatyczne czasy wykluczenia liczymy od nowa.
+        recalculate_machine_downtime(db)
     db.commit()
 
 
@@ -3838,7 +3931,7 @@ def create_record_from_scheduled_event(
             event["replaced_parts"],
             occurrence_at.isoformat(sep=" ", timespec="minutes"),
             repaired_at.isoformat(sep=" ", timespec="minutes") if repaired_at else None,
-            calculate_downtime_hours(occurrence_at, repaired_at),
+            calculate_downtime_hours(occurrence_at, repaired_at, machine_schedule(int(event["machine_id"]))),
             event["notes"],
             datetime.now(UTC).isoformat(timespec="seconds"),
         ),
@@ -4129,7 +4222,7 @@ def save_record(form: dict[str, Any]) -> int:
     validate_record_dates(occurrence_at, repaired_at)
     record_year, record_week, _ = occurrence_at.isocalendar()
     machine_id = get_or_create_machine(*machine_key_from_form(form))
-    downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at)
+    downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at, machine_schedule(machine_id))
     downtime_override = parse_downtime_override(form.get("downtime_hours"), downtime_hours)
     downtime_hours = downtime_hours if downtime_override is None else downtime_override
     labor_cost = as_float(form.get("labor_cost"))
@@ -4717,7 +4810,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         SELECT r.id, r.machine_id, r.event_type, r.occurrence_at, r.repaired_at, r.downtime_hours,
                r.downtime_override,
                r.material_cost, r.spare_parts_cost, r.service_cost, r.total_cost,
-               m.name AS machine_name, m.machine_type, m.serial_number, m.shifts_per_day
+               m.name AS machine_name, m.machine_type, m.serial_number, m.shifts_per_day, m.work_start_hour
         FROM repair_records r JOIN machines m ON m.id = r.machine_id
         WHERE m.include_in_stats = 1
         """
@@ -4957,7 +5050,7 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
         str(data.get("machine_type", "")).strip(),
         str(data.get("serial_number", "")).strip(),
     )
-    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at)
+    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at, machine_schedule(machine_id))
     downtime_override = parse_downtime_override(data.get("downtime_hours"), calculated_hours)
     downtime_hours = calculated_hours if downtime_override is None else downtime_override
     labor_cost = as_float(data.get("labor_cost"))
@@ -5214,7 +5307,7 @@ def save_imported_record(record: dict[str, Any]) -> tuple[int, bool]:
         str(record.get("machine_type", "")).strip(),
         str(record.get("serial_number", "")).strip(),
     )
-    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at)
+    calculated_hours = calculate_downtime_hours(occurrence_at, repaired_at, machine_schedule(machine_id))
     try:
         downtime_override = parse_downtime_override(record.get("downtime_hours"), calculated_hours)
     except ValueError:

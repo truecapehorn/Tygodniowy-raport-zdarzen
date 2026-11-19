@@ -82,6 +82,7 @@ Pełna dokumentacja: [CONFIG.md](CONFIG.md), [CONFIG_EXAMPLES.md](CONFIG_EXAMPLE
 - planowanie przeglądów, interwencji i innych zdarzeń z możliwością ustawienia powtarzalności w dniach, tygodniach i miesiącach,
 - dashboard z listą zaplanowanych oraz wykonanych zdarzeń oraz alertami o zbliżających się terminach,
 - automatyczne wyliczanie roku, tygodnia, pozycji w tygodniu, czasu wykluczenia z produkcji i kosztu łącznego,
+- czas wykluczenia z produkcji liczy się tylko w oknie pracy maszyny: każda maszyna ma w panelu maszyn godzinę rozpoczęcia pracy (domyślnie 7:00) i liczbę zmian 1–3 po 8 h (domyślnie 1, czyli 7:00–15:00; 2 zmiany od 6:00 to 6:00–22:00; okno może przechodzić przez północ, np. 22:00–6:00, a 3 zmiany to cała doba). Czas można nadal poprawić ręcznie w polu „Wykluczenie z prod.[h]”; zmiana okna pracy maszyny przelicza tylko wartości liczone automatycznie,
 - filtrowanie rekordów po maszynie, rodzaju zdarzenia, zakresie dat i słowach z opisu,
 - podgląd poprzednich wpisów dla wybranej maszyny,
 - panel **Statystyki** ze wskaźnikami utrzymania ruchu (liczba awarii, przestoje, MTTR, MTBF, koszty, realizacja planu) i wykresami: trend, Pareto strat według maszyn, koszty oraz rodzaje zdarzeń,
@@ -198,7 +199,7 @@ i kafelki strony głównej nadal uwzględniają wszystkie maszyny.
 | Awarie | liczba rekordów o rodzaju zdarzenia **Awaria** |
 | Przestoje awaryjne | suma czasu wykluczenia z produkcji tych awarii (w godzinach); awaria bez daty naprawy liczy się jako 0 h |
 | MTTR | średni czas wykluczenia z produkcji podzielony przez liczbę awarii z datą naprawy |
-| MTBF | średni czas od końca jednej awarii do początku następnej tej samej maszyny; liczony w godzinach pracy maszyny: odstęp kalendarzowy × (liczba zmian × 8 h) / 24 h. Liczba zmian (1–3, domyślnie 1) jest ustawiana osobno dla każdej maszyny w panelu maszyn; weekendy i święta nie są odejmowane |
+| MTBF | średni czas od końca jednej awarii do początku następnej tej samej maszyny; liczony w godzinach pracy maszyny, czyli tylko z części odstępu w oknie pracy (patrz niżej); weekendy i święta nie są odejmowane |
 | Koszty łącznie, koszt jednej awarii | suma kosztów netto wszystkich zdarzeń; koszt awarii podzielony przez ich liczbę |
 | Udział awarii w zdarzeniach | awarie podzielone przez wszystkie zdarzenia w okresie |
 | Realizacja planu | zdarzenia planowane wykonane podzielone przez sumę wykonanych i zaległych, o terminie w wybranym okresie; kategoria **Własne** jest pomijana |

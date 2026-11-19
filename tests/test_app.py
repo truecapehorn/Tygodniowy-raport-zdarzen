@@ -1772,7 +1772,7 @@ class RepairReportAppTests(unittest.TestCase):
         month_start = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         records = [
             (month_start, None, "Miesięczny rekord starszy"),
-            (month_start.replace(hour=2), month_start.replace(hour=3), "Miesięczny rekord widoczny"),
+            (month_start.replace(hour=8), month_start.replace(hour=9), "Miesięczny rekord widoczny"),  # w oknie pracy 7–15
             (month_start - timedelta(minutes=1), None, "Rekord z poprzedniego miesiąca"),
         ]
         for occurrence_at, repaired_at, description in records:
