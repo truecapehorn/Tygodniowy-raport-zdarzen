@@ -11,9 +11,11 @@ Definitions used by the panel
                  time between occurrence and repair, including waiting for parts/decisions.
 * MTTR         - mean exclusion time of *closed* failures (those with ``repaired_at``).
                  It uses ``downtime_hours`` (including any manual adjustment).
-* MTBF         - mean calendar time between the end of one failure and the start of
+* MTBF         - mean *operating* time between the end of one failure and the start of
                  the next failure of the same machine (intervals ending in the period).
-                 Calendar time includes idle periods, so the value is an upper estimate.
+                 The calendar interval is scaled by the machine's daily working time
+                 (``shifts_per_day`` x 8 h out of 24 h; 1 shift by default). Weekends and
+                 holidays are not subtracted.
 * Plan         - planned events (``Własne`` excluded): done / (done + overdue).
 """
 
@@ -28,6 +30,9 @@ EVENT_TYPE_ORDER = ("Awaria", "Przegląd", "Modernizacja", "Interwencja", "Inne"
 PRESET_WEEKS = {"4w": 4, "12w": 12, "26w": 26, "52w": 52}
 PRESETS = (*PRESET_WEEKS, "ytd", "all", "custom")
 DEFAULT_PRESET = "12w"
+SHIFT_HOURS = 8
+DEFAULT_SHIFTS = 1
+MAX_SHIFTS = 3
 PARETO_LIMIT = 10
 OVERDUE_LIMIT = 8
 MONTH_ABBREVIATIONS = ("sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru")
@@ -58,6 +63,20 @@ def _round(value: float | None, digits: int = 2) -> float | None:
 
 def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
+
+
+def normalize_shifts(value: Any) -> int:
+    """Number of shifts per day (1..3); missing or invalid values mean the default of one shift."""
+    try:
+        shifts = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_SHIFTS
+    return shifts if 1 <= shifts <= MAX_SHIFTS else DEFAULT_SHIFTS
+
+
+def operating_hours(calendar_hours: float, shifts: Any) -> float:
+    """Part of a calendar interval during which the machine is expected to work."""
+    return calendar_hours * min(normalize_shifts(shifts) * SHIFT_HOURS, 24) / 24
 
 
 def _parse_iso_date(value: Any) -> date | None:
@@ -161,7 +180,10 @@ def bucket_key(moment: date, grouping: str) -> tuple[int, int]:
 
 
 def failure_intervals(records: Iterable[dict[str, Any]]) -> list[tuple[date, int, float]]:
-    """Uptime intervals ``(next_failure_date, machine_id, hours)`` between consecutive failures per machine."""
+    """Uptime intervals ``(next_failure_date, machine_id, hours)`` between consecutive failures per machine.
+
+    ``hours`` are operating hours: the calendar gap scaled by the machine's ``shifts_per_day``.
+    """
     by_machine: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
         if record["event_type"] == FAILURE_TYPE and record.get("occurrence_at"):
@@ -173,7 +195,8 @@ def failure_intervals(records: Iterable[dict[str, Any]]) -> list[tuple[date, int
             previous_end = previous.get("repaired_at")
             if not previous_end or previous_end < previous["occurrence_at"]:
                 previous_end = previous["occurrence_at"]
-            hours = max(0.0, (current["occurrence_at"] - previous_end).total_seconds() / 3600)
+            calendar_hours = max(0.0, (current["occurrence_at"] - previous_end).total_seconds() / 3600)
+            hours = operating_hours(calendar_hours, current.get("shifts_per_day"))
             intervals.append((current["occurrence_at"].date(), machine_id, hours))
     return intervals
 
@@ -261,7 +284,8 @@ def compute_stats(
     """Build the whole payload of the statistics panel.
 
     ``records``: dicts with machine_id, machine_name, machine_type, serial_number, event_type,
-    occurrence_at, repaired_at (datetime | None), downtime_hours (used for downtime and MTTR)
+    occurrence_at, repaired_at (datetime | None), shifts_per_day (1-3, default 1; scales MTBF),
+    downtime_hours (used for downtime and MTTR)
     and the four cost columns + total_cost.
     ``scheduled``: dicts with machine_id, machine_name, machine_type, event_type, description,
     planned_at (datetime) and status (``planned`` / ``done``).
@@ -329,6 +353,7 @@ def compute_stats(
             "name": item["machine_name"],
             "machine_type": item["machine_type"],
             "serial_number": item["serial_number"],
+            "shifts_per_day": normalize_shifts(item.get("shifts_per_day")),
             "label": machine_label(item["machine_name"], item["machine_type"]),
             "events": 0, "failures": 0, "downtime_h": 0.0, "closed": 0, "closed_downtime_h": 0.0,
             "cost_total": 0.0, "last_failure": None,
@@ -356,6 +381,7 @@ def compute_stats(
             "name": row["name"],
             "machine_type": row["machine_type"],
             "serial_number": row["serial_number"],
+            "shifts_per_day": row["shifts_per_day"],
             "label": row["label"],
             "events": row["events"],
             "failures": row["failures"],
@@ -415,7 +441,7 @@ def compute_stats(
             "grouping": grouping,
             "machine_id": machine_id,
             "record_count": current_metrics["record_count"],
-            "mtbf_note": "MTBF liczony w czasie kalendarzowym (z przerwami w pracy maszyny).",
+            "mtbf_note": "MTBF liczony w godzinach pracy maszyny (liczba zmian × 8 h na dobę, ustawiana w panelu maszyn; domyślnie 1 zmiana). Weekendy i święta nie są odejmowane.",
         },
         "kpis": build_kpis(current_metrics, previous_metrics),
         "buckets": bucket_payload,

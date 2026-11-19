@@ -311,6 +311,7 @@ CREATE TABLE IF NOT EXISTS machines (
     seller_data TEXT,
     notes TEXT,
     include_in_stats INTEGER NOT NULL DEFAULT 1,
+    shifts_per_day INTEGER NOT NULL DEFAULT 1,
     UNIQUE(name, machine_type, serial_number)
 );
 
@@ -586,6 +587,9 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
     include_in_stats_text = str(form.get("include_in_stats", "")).strip()
     if include_in_stats_text not in {"", "0", "1"}:
         raise ValueError("Pole „Uwzględniaj w statystykach” ma nieprawidłową wartość.")
+    shifts_text = str(form.get("shifts_per_day", "")).strip()
+    if shifts_text not in {"", "1", "2", "3"}:
+        raise ValueError("Liczba zmian musi wynosić 1, 2 lub 3.")
 
     machine_data = {
         "name": name,
@@ -605,6 +609,8 @@ def _machine_form_data(form: Any) -> dict[str, Any]:
         "notes": _machine_optional_text(form.get("notes")),
         # None = pole nie zostało przesłane (zachowaj dotychczasową wartość / domyślnie TAK).
         "include_in_stats": int(include_in_stats_text) if include_in_stats_text else None,
+        # None = pole nie zostało przesłane (zachowaj dotychczasową wartość / domyślnie 1 zmiana).
+        "shifts_per_day": int(shifts_text) if shifts_text else None,
     }
     machine_data["warranty_end_date"] = calculate_warranty_end_date(
         machine_data["commissioning_date"], machine_data["warranty_period_months"]
@@ -1727,8 +1733,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 INSERT INTO machines(
                     name, machine_type, serial_number, machine_category, commissioning_date,
                     warranty_period_months, warranty_end_date, power, power_unit,
-                    protection_a, seller_data, notes, include_in_stats
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    protection_a, seller_data, notes, include_in_stats, shifts_per_day
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     machine["name"],
@@ -1744,6 +1750,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["seller_data"],
                     machine["notes"],
                     1 if machine["include_in_stats"] is None else machine["include_in_stats"],
+                    1 if machine["shifts_per_day"] is None else machine["shifts_per_day"],
                 ),
             )
             db.commit()
@@ -1780,7 +1787,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SET name = ?, machine_type = ?, serial_number = ?, machine_category = ?,
                     commissioning_date = ?, warranty_period_months = ?, warranty_end_date = ?,
                     power = ?, power_unit = ?, protection_a = ?, seller_data = ?, notes = ?,
-                    include_in_stats = COALESCE(?, include_in_stats)
+                    include_in_stats = COALESCE(?, include_in_stats),
+                    shifts_per_day = COALESCE(?, shifts_per_day)
                 WHERE id = ?
                 """,
                 (
@@ -1797,6 +1805,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     machine["seller_data"],
                     machine["notes"],
                     machine["include_in_stats"],
+                    machine["shifts_per_day"],
                     machine_id,
                 ),
             )
@@ -3659,6 +3668,7 @@ def init_db() -> None:
         ("seller_data", "TEXT"),
         ("notes", "TEXT"),
         ("include_in_stats", "INTEGER NOT NULL DEFAULT 1"),
+        ("shifts_per_day", "INTEGER NOT NULL DEFAULT 1"),
     ):
         if column not in machine_columns:
             db.execute(f"ALTER TABLE machines ADD COLUMN {column} {column_type}")
@@ -4707,7 +4717,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         SELECT r.id, r.machine_id, r.event_type, r.occurrence_at, r.repaired_at, r.downtime_hours,
                r.downtime_override,
                r.material_cost, r.spare_parts_cost, r.service_cost, r.total_cost,
-               m.name AS machine_name, m.machine_type, m.serial_number
+               m.name AS machine_name, m.machine_type, m.serial_number, m.shifts_per_day
         FROM repair_records r JOIN machines m ON m.id = r.machine_id
         WHERE m.include_in_stats = 1
         """

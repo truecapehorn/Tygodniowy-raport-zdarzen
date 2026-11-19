@@ -42,7 +42,8 @@
                     data-seller-data="{{ machine.seller_data or '' }}"
                     data-notes="{{ machine.notes or '' }}"
                     data-record-count="{{ machine.record_count }}"
-                    data-include-in-stats="{{ 1 if machine.include_in_stats else 0 }}">
+                    data-include-in-stats="{{ 1 if machine.include_in_stats else 0 }}"
+                    data-shifts-per-day="{{ machine.shifts_per_day or 1 }}">
                     <td>{{ machine.name }}</td>
                     <td>{{ machine.machine_type }}</td>
                     <td>{{ machine.serial_number }}</td>
@@ -115,6 +116,15 @@
                         <option value="0">Nie</option>
                     </select>
                     <!-- <small class="machine-field-hint">„Nie” wyłącza maszynę z panelu Statystyki, np. dla obiektów niewpływających na zdolności produkcyjne (budynek).</small> -->
+                </div>
+                <div class="field">
+                    <label for="machine-shifts-per-day">Liczba zmian pracy maszyny</label>
+                    <select id="machine-shifts-per-day" name="shifts_per_day">
+                        <option value="1" selected>1 zmiana (8 h/dobę)</option>
+                        <option value="2">2 zmiany (16 h/dobę)</option>
+                        <option value="3">3 zmiany (24 h/dobę)</option>
+                    </select>
+                    <small class="machine-field-hint">Na tej podstawie MTBF w statystykach liczony jest w godzinach pracy maszyny.</small>
                 </div>
                 <div class="field">
                     <label for="machine-commissioning-date">Data uruchomienia</label>
@@ -240,6 +250,7 @@ function machineDetails(row) {
         ['Dane sprzedawcy', data.sellerData],
         ['Uwagi', data.notes],
         ['Uwzględniana w statystykach', data.includeInStats === '0' ? 'Nie' : 'Tak'],
+        ['Liczba zmian', data.shiftsPerDay ? `${data.shiftsPerDay} (${Number(data.shiftsPerDay) * 8} h/dobę)` : ''],
         ['Powiązane wpisy', data.recordCount],
     ];
     return items.map(([label, value]) => `
@@ -390,6 +401,7 @@ function openMachineModal(row, editing = false) {
             'machine-seller': row.dataset.sellerData,
             'machine-notes': row.dataset.notes,
             'machine-include-in-stats': row.dataset.includeInStats,
+            'machine-shifts-per-day': row.dataset.shiftsPerDay,
         };
         Object.entries(values).forEach(([id, value]) => {
             const field = document.getElementById(id);

@@ -16,7 +16,8 @@ from stats import (
 NOW = datetime(2026, 11, 14, 12, 0)
 
 
-def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=0.0, **costs):
+def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=0.0, shifts=3, **costs):
+    # Domyślnie 3 zmiany (24 h/dobę): czas pracy = czas kalendarzowy, więc proste liczby w testach zostają czytelne.
     material = costs.get("material", 0.0)
     spare_parts = costs.get("spare_parts", 0.0)
     service = costs.get("service", 0.0)
@@ -31,6 +32,7 @@ def record(record_id, machine_id, event_type, occurred, repaired=None, downtime=
         "occurrence_at": occurred,
         "repaired_at": repaired,
         "downtime_hours": downtime,
+        "shifts_per_day": shifts,
         "material_cost": material,
         "spare_parts_cost": spare_parts,
         "service_cost": service,
@@ -71,6 +73,28 @@ class StatsCalculationTests(unittest.TestCase):
 
         self.assertEqual(sorted(round(hours, 2) for _, _, hours in intervals), [48.0, 52.0])
         self.assertTrue(all(machine_id == 1 for _, machine_id, _ in intervals))
+
+    def test_mtbf_is_scaled_by_machine_shifts(self):
+        # Odstęp kalendarzowy 48 h i 52 h (średnio 50 h) -> 1 zmiana = 1/3, 2 zmiany = 2/3 doby.
+        for shifts, expected in ((1, 16.67), (2, 33.33), (3, 50.0)):
+            records = [
+                record(item["id"], item["machine_id"], item["event_type"], item["occurrence_at"],
+                       item["repaired_at"], item["downtime_hours"], shifts=shifts)
+                for item in self.sample_records()
+            ]
+            payload = compute_stats(records, [], preset="4w", now=NOW)
+            self.assertEqual(kpi(payload, "mtbf_h")["value"], expected)
+            machine = next(row for row in payload["machines"] if row["machine_id"] == 1)
+            self.assertEqual(machine["mtbf_h"], expected)
+            self.assertEqual(machine["shifts_per_day"], shifts)
+
+    def test_missing_or_invalid_shifts_default_to_one_shift(self):
+        for value in (None, 0, 4, "x"):
+            records = self.sample_records()
+            for item in records:
+                item["shifts_per_day"] = value
+            payload = compute_stats(records, [], preset="4w", now=NOW)
+            self.assertEqual(kpi(payload, "mtbf_h")["value"], 16.67)
 
     def test_kpis_for_current_period(self):
         payload = compute_stats(self.sample_records(), [], preset="4w", now=NOW)
