@@ -57,15 +57,11 @@
             </div>
             <div class="field">
                 <label>Data od</label>
-                <input type="text" name="occurrence_from" value="{{ filters.occurrence_from }}"
-                       placeholder="dd-mm-rrrr" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" maxlength="10"
-                       title="Wpisz datę w formacie dd-mm-rrrr">
+                <input type="date" name="occurrence_from" value="{{ filters.occurrence_from }}" aria-label="Wybierz datę początkową">
             </div>
             <div class="field">
                 <label>Data do</label>
-                <input type="text" name="occurrence_to" value="{{ filters.occurrence_to }}"
-                       placeholder="dd-mm-rrrr" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4}" maxlength="10"
-                       title="Wpisz datę w formacie dd-mm-rrrr">
+                <input type="date" name="occurrence_to" value="{{ filters.occurrence_to }}" aria-label="Wybierz datę końcową">
             </div>
             <div class="field">
                 <label>Nr rekordu</label>

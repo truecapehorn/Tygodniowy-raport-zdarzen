@@ -3140,8 +3140,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "record_id": request.args.get("record_id", "").strip(),
             "event_type": request.args.get("event_type", "").strip(),
             "task_status": request.args.get("task_status", "").strip(),
-            "occurrence_from": format_date(request.args.get("occurrence_from", "").strip()),
-            "occurrence_to": format_date(request.args.get("occurrence_to", "").strip()),
+            "occurrence_from": request.args.get("occurrence_from", "").strip(),
+            "occurrence_to": request.args.get("occurrence_to", "").strip(),
             "description_terms": request.args.get("description_terms", "").strip(),
         }
         workbook = Workbook()
@@ -3343,8 +3343,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "record_id": request.args.get("record_id", "").strip(),
             "event_type": request.args.get("event_type", "").strip(),
             "task_status": request.args.get("task_status", "").strip(),
-            "occurrence_from": format_date(request.args.get("occurrence_from", "").strip()),
-            "occurrence_to": format_date(request.args.get("occurrence_to", "").strip()),
+            "occurrence_from": request.args.get("occurrence_from", "").strip(),
+            "occurrence_to": request.args.get("occurrence_to", "").strip(),
             "description_terms": request.args.get("description_terms", "").strip(),
         }
         filter_active = any(filters.values())
