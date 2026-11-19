@@ -314,6 +314,7 @@ function enterCalendarRecordEdit() {
         dateTimeField('DATA WYSTĄPIENIA', 'occurrence_at', record.occurrence_at, true),
         dateTimeField('DATA NAPRAWIENIA', 'repaired_at', record.repaired_at),
         textField('MTG MASZYNY', 'machine_mtg', record.machine_mtg),
+        `<div class="field"><label for="calendar-edit-downtime_hours">WYKLUCZENIE Z PROD.[H]</label><input type="number" step="0.01" min="0" id="calendar-edit-downtime_hours" data-downtime-hours data-auto="${record.downtime_override == null ? '1' : '0'}" value="${escapeCalendarHtml(record.downtime_hours ?? '')}" placeholder="auto" title="Domyślnie liczony z dat; można wpisać własną wartość."></div>`,
     ];
     const descriptionFields = [
         textareaField('OPIS', 'description', record.description, true),
@@ -433,7 +434,7 @@ async function deleteCalendarAttachment(attachmentId) {
 async function saveCalendarRecordEdit() {
     if (!calendarCurrentRecord) return;
     const data = {};
-    for (const name of ['machine_name', 'machine_type', 'serial_number', 'event_type', 'occurrence_at', 'repaired_at', 'machine_mtg', 'description', 'cause', 'repair_method', 'replaced_parts', 'participants', 'notes', 'labor_cost', 'material_cost', 'spare_parts_cost', 'service_cost']) {
+    for (const name of ['machine_name', 'machine_type', 'serial_number', 'event_type', 'occurrence_at', 'repaired_at', 'machine_mtg', 'downtime_hours', 'description', 'cause', 'repair_method', 'replaced_parts', 'participants', 'notes', 'labor_cost', 'material_cost', 'spare_parts_cost', 'service_cost']) {
         const field = document.getElementById(`calendar-edit-${name}`);
         if (field.required && !field.value.trim()) {
             field.focus();
@@ -531,4 +532,5 @@ document.addEventListener('keydown', event => {
 });
 </script>
 <script src="{{ url_for('static', filename='js/calendar.js') }}"></script>
+<script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>
 {% endblock %}

@@ -3,9 +3,9 @@
 // (/api/downtime-hours), żeby reguła była w jednym miejscu. Użytkownik może wpisać własną wartość.
 // Pole oznaczone atrybutem data-downtime-hours; data-auto="1" = wartość podąża za datami i maszyną.
 (() => {
-    const SCOPE = '#modal-edit, #main-form';
-    const DATE_FIELDS = '#ef-occ, #ef-rep, [name="occurrence_at"], [name="repaired_at"]';
-    const MACHINE_FIELDS = '#ef-machine, #ef-mtype, #ef-serial, [name="machine_name"], [name="machine_type"], [name="serial_number"]';
+    const SCOPE = '#modal-edit, #main-form, #calendar-record-modal';
+    const DATE_FIELDS = '#ef-occ, #ef-rep, #calendar-edit-occurrence_at, #calendar-edit-repaired_at, [name="occurrence_at"], [name="repaired_at"]';
+    const MACHINE_FIELDS = '#ef-machine, #ef-mtype, #ef-serial, #calendar-edit-machine_name, #calendar-edit-machine_type, #calendar-edit-serial_number, [name="machine_name"], [name="machine_type"], [name="serial_number"]';
     const requestTokens = new WeakMap();
 
     function parseDateTime(text) {
@@ -31,8 +31,8 @@
     }
 
     function fields(scope) {
-        const occ = scope.querySelector('#ef-occ, [name="occurrence_at"]');
-        const rep = scope.querySelector('#ef-rep, [name="repaired_at"]');
+        const occ = scope.querySelector('#ef-occ, #calendar-edit-occurrence_at, [name="occurrence_at"]');
+        const rep = scope.querySelector('#ef-rep, #calendar-edit-repaired_at, [name="repaired_at"]');
         const hours = scope.querySelector('[data-downtime-hours]');
         return occ && rep && hours ? { occ, rep, hours } : null;
     }
@@ -40,9 +40,9 @@
     function machineParams(scope) {
         const value = selector => (scope.querySelector(selector)?.value || '').trim();
         return {
-            machine_name: value('#ef-machine, [name="machine_name"]'),
-            machine_type: value('#ef-mtype, [name="machine_type"]'),
-            serial_number: value('#ef-serial, [name="serial_number"]'),
+            machine_name: value('#ef-machine, #calendar-edit-machine_name, [name="machine_name"]'),
+            machine_type: value('#ef-mtype, #calendar-edit-machine_type, [name="machine_type"]'),
+            serial_number: value('#ef-serial, #calendar-edit-serial_number, [name="serial_number"]'),
         };
     }
 
