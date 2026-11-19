@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app import SCHEMA, create_app, get_db
+from app import SCHEMA, create_app, get_db, save_factory_settings
 
 OLD_MACHINES_TABLE = """
 CREATE TABLE machines (
@@ -121,7 +121,16 @@ class MachineShiftsTests(unittest.TestCase):
         self.edit_machine(machine, shifts_per_day="0")
         self.assertEqual(self.machine_row("Prasa")["shifts_per_day"], 1)
 
+    def set_factory(self, work_days="mon_sun", weekdays=3, saturday=3, sunday=3):
+        with self.app.app_context():
+            save_factory_settings({
+                "work_days": work_days, "shifts_weekdays": weekdays,
+                "shifts_saturday": saturday, "shifts_sunday": sunday,
+            })
+            get_db().commit()
+
     def test_stats_mtbf_uses_machine_shifts(self):
+        self.set_factory()  # daty testu wypadają w weekend
         machine = self.create_machine("Prasa", "P-1", shifts_per_day="2")
         self.add_failure("Prasa", "P-1", "2026-08-30T08:00", "2026-08-30T10:00")
         self.add_failure("Prasa", "P-1", "2026-09-01T10:00", "2026-09-01T11:00")  # 48 h po naprawie
@@ -218,6 +227,98 @@ class MachineShiftsTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/downtime-hours", query_string=params).get_json()["hours"], 6.6)
         params.update(repaired_at="2026-10-19T12:00")
         self.assertIsNone(self.client.get("/api/downtime-hours", query_string=params).get_json()["hours"])
+
+    # ---- harmonogram fabryki (dni i zmiany) -----------------------------------------------
+
+    FRIDAY_14 = "2026-10-23T14:00"
+    MONDAY_10 = "2026-10-26T10:00"
+
+    def post_factory(self, **data):
+        return self.client.post("/admin/settings/factory", data=data, follow_redirects=True)
+
+    def test_default_factory_works_monday_to_friday_only(self):
+        record_id = self.create_record(occurrence_at=self.FRIDAY_14, repaired_at=self.MONDAY_10)
+        self.assertEqual(self.api(record_id)["downtime_hours"], 4.0)  # 1 h w piątek + 3 h w poniedziałek
+
+    def test_saturday_and_sunday_count_when_factory_works_them(self):
+        record_id = self.create_record(occurrence_at=self.FRIDAY_14, repaired_at=self.MONDAY_10)
+
+        self.post_factory(work_days="mon_sat", shifts_weekdays="3", shifts_saturday="1", shifts_sunday="1")
+        self.assertEqual(self.api(record_id)["downtime_hours"], 12.0)  # + sobota 7-15
+
+        self.post_factory(work_days="mon_sun", shifts_weekdays="3", shifts_saturday="1", shifts_sunday="1")
+        self.assertEqual(self.api(record_id)["downtime_hours"], 20.0)  # + niedziela 7-15
+
+        self.post_factory(work_days="mon_fri", shifts_weekdays="3")  # pola weekendu nie są wysyłane
+        self.assertEqual(self.api(record_id)["downtime_hours"], 4.0)
+        self.assertEqual(self.stored(record_id), (4.0, None))
+
+    def test_factory_shift_limit_caps_machine_shifts(self):
+        self.create_machine("Prasa", "P-1", shifts_per_day="3")
+        self.post_factory(work_days="mon_fri", shifts_weekdays="1")
+        params = {
+            "occurrence_at": "2026-10-19T00:00", "repaired_at": "2026-10-20T00:00",
+            "machine_name": "Prasa", "machine_type": "Typ", "serial_number": "P-1",
+        }
+        # maszyna ma 3 zmiany od 7:00, ale fabryka w pn-pt pracuje 1 zmianę: 7-15 w poniedziałek
+        self.assertEqual(self.client.get("/api/downtime-hours", query_string=params).get_json()["hours"], 8.0)
+
+    def test_factory_change_keeps_manual_values(self):
+        manual_id = self.create_record(occurrence_at=self.FRIDAY_14, repaired_at=self.MONDAY_10, downtime_hours="9")
+        self.post_factory(work_days="mon_sun", shifts_weekdays="3", shifts_saturday="1", shifts_sunday="1")
+        self.assertEqual(self.stored(manual_id), (9.0, 9.0))
+
+    def test_factory_settings_are_validated_and_shown_on_settings_page(self):
+        self.post_factory(work_days="mon_sat", shifts_weekdays="2", shifts_saturday="1", shifts_sunday="1")
+        html = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertIn('id="factory-schedule"', html)
+        self.assertIn('name="work_days"', html)
+        self.assertRegex(html, r'<option value="mon_sat" selected>')
+        self.assertRegex(html, r'<option value="2" selected>')
+
+        self.post_factory(work_days="codziennie", shifts_weekdays="1")  # nieznany tryb
+        self.post_factory(work_days="mon_fri", shifts_weekdays="7")  # zła liczba zmian
+        html = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertRegex(html, r'<option value="mon_sat" selected>')
+
+    def test_non_admin_cannot_change_factory_schedule(self):
+        with self.client.session_transaction() as session:
+            session["role"] = "guest"
+        self.post_factory(work_days="mon_sun", shifts_weekdays="3")
+        with self.client.session_transaction() as session:
+            session["role"] = "admin"
+        self.assertNotIn('<option value="mon_sun" selected>', self.client.get("/admin/settings").get_data(as_text=True))
+
+    def test_stats_mtbf_skips_weekend_when_factory_is_off(self):
+        machine = self.create_machine("Prasa", "P-1")  # 1 zmiana od 7:00
+        self.add_failure("Prasa", "P-1", "2026-10-23T13:00", "2026-10-23T14:00")  # piątek
+        self.add_failure("Prasa", "P-1", "2026-10-26T10:00", "2026-10-26T11:00")  # poniedziałek
+
+        payload = self.client.get("/api/stats?preset=all").get_json()
+
+        row = next(item for item in payload["machines"] if item["machine_id"] == machine["id"])
+        self.assertEqual(row["mtbf_h"], 4.0)  # pt 14-15 (1 h) + pn 7-10 (3 h)
+
+    def test_migration_adds_settings_table_and_recalculates_weekends(self):
+        old_db_path = str(Path(self.temp_dir.name) / "old3.sqlite3")
+        connection = sqlite3.connect(old_db_path)
+        connection.executescript(SCHEMA)
+        connection.execute("DROP TABLE app_settings")
+        connection.execute("INSERT INTO machines(name, machine_type, serial_number) VALUES ('Stara', 'Typ', 'S-1')")
+        connection.execute(
+            "INSERT INTO repair_records(record_year, record_week, week_sequence, machine_id, event_type,"
+            " description, occurrence_at, repaired_at, downtime_hours, created_at)"
+            " VALUES (2026, 43, 1, 1, 'Awaria', 'Test', '2026-10-23 14:00', '2026-10-26 10:00', 20.0, 'x')"
+        )
+        connection.commit()
+        connection.close()
+        self.db_path = old_db_path
+
+        app = self.make_app()
+
+        with app.app_context():
+            hours = get_db().execute("SELECT downtime_hours FROM repair_records").fetchone()[0]
+        self.assertEqual(hours, 4.0)
 
     def test_migration_recalculates_automatic_downtime_for_existing_records(self):
         old_db_path = str(Path(self.temp_dir.name) / "old2.sqlite3")

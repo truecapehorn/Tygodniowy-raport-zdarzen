@@ -63,6 +63,7 @@ from stats import (
     DEFAULT_WORK_START_HOUR,
     PRESETS,
     compute_stats,
+    normalize_factory_shifts,
     normalize_shifts,
     normalize_start_hour,
     working_hours_between,
@@ -400,6 +401,11 @@ CREATE TABLE IF NOT EXISTS record_trash (
     deleted_by_username TEXT,
     restored_at TEXT,
     restored_by_username TEXT
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS custom_holidays (
@@ -859,15 +865,76 @@ def import_machine_workbook(
     return created, updated, skipped, warnings
 
 
+FACTORY_WORK_DAYS = {
+    "mon_fri": "Poniedziałek – piątek",
+    "mon_sat": "Poniedziałek – sobota",
+    "mon_sun": "Poniedziałek – niedziela",
+}
+DEFAULT_FACTORY_SETTINGS = {
+    "work_days": "mon_fri",
+    "shifts_weekdays": 3,  # 3 = bez ograniczenia: o zmianach decyduje ustawienie maszyny
+    "shifts_saturday": 1,
+    "shifts_sunday": 1,
+}
+
+
+def load_factory_settings() -> dict[str, Any]:
+    """Factory working schedule from the settings page (defaults: Mon-Fri, no shift limit)."""
+    if "factory_settings" in g:
+        return g.factory_settings
+    stored = {
+        row["key"]: row["value"]
+        for row in get_db().execute("SELECT key, value FROM app_settings WHERE key LIKE 'factory_%'").fetchall()
+    }
+    settings = dict(DEFAULT_FACTORY_SETTINGS)
+    work_days = stored.get("factory_work_days")
+    if work_days in FACTORY_WORK_DAYS:
+        settings["work_days"] = work_days
+    for field in ("shifts_weekdays", "shifts_saturday", "shifts_sunday"):
+        value = stored.get(f"factory_{field}")
+        if value in {"1", "2", "3"}:
+            settings[field] = int(value)
+    g.factory_settings = settings
+    return settings
+
+
+def factory_shift_caps() -> tuple[int, int, int]:
+    """Shifts the factory runs on (Mon-Fri, Saturday, Sunday); 0 means the day is off."""
+    settings = load_factory_settings()
+    work_days = settings["work_days"]
+    return normalize_factory_shifts((
+        settings["shifts_weekdays"],
+        settings["shifts_saturday"] if work_days in ("mon_sat", "mon_sun") else 0,
+        settings["shifts_sunday"] if work_days == "mon_sun" else 0,
+    ))
+
+
+def save_factory_settings(settings: dict[str, Any]) -> None:
+    db = get_db()
+    for field, value in (
+        ("factory_work_days", settings["work_days"]),
+        ("factory_shifts_weekdays", settings["shifts_weekdays"]),
+        ("factory_shifts_saturday", settings["shifts_saturday"]),
+        ("factory_shifts_sunday", settings["shifts_sunday"]),
+    ):
+        db.execute(
+            "INSERT INTO app_settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (field, str(value)),
+        )
+    g.pop("factory_settings", None)
+
+
 def calculate_downtime_hours(
     occurrence_at: datetime,
     repaired_at: datetime | None,
-    schedule: tuple[int, int] | None = None,
+    schedule: tuple[int, int, tuple[int, int, int]] | None = None,
 ) -> float:
     """Hours of exclusion between two dates.
 
-    ``schedule`` is ``(work_start_hour, shifts_per_day)`` of the machine: only the time inside its
-    daily working window counts. Without a schedule the plain calendar difference is returned.
+    ``schedule`` is ``(work_start_hour, shifts_per_day, factory_shift_caps)``: only the time inside
+    the machine's daily working window on the factory's working days counts. Without a schedule the
+    plain calendar difference is returned.
     """
     if not repaired_at or repaired_at <= occurrence_at:
         return 0.0
@@ -876,20 +943,24 @@ def calculate_downtime_hours(
     return round(working_hours_between(occurrence_at, repaired_at, *schedule), 2)
 
 
-def machine_schedule(machine_id: int) -> tuple[int, int]:
-    """``(work_start_hour, shifts_per_day)`` of a machine; defaults to one shift from 07:00."""
+def machine_schedule(machine_id: int) -> tuple[int, int, tuple[int, int, int]]:
+    """Machine's ``(work_start_hour, shifts_per_day, factory_shift_caps)``; default 1 shift from 07:00."""
     row = get_db().execute(
         "SELECT work_start_hour, shifts_per_day FROM machines WHERE id = ?", (machine_id,)
     ).fetchone()
     if row is None:
-        return DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS
-    return normalize_start_hour(row["work_start_hour"]), normalize_shifts(row["shifts_per_day"])
+        return DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS, factory_shift_caps()
+    return normalize_start_hour(row["work_start_hour"]), normalize_shifts(row["shifts_per_day"]), factory_shift_caps()
 
 
-def _row_schedule(row: Any) -> tuple[int, int] | None:
+def _row_schedule(row: Any) -> tuple[int, int, tuple[int, int, int]] | None:
     keys = row.keys() if hasattr(row, "keys") else row
     if "work_start_hour" in keys and "shifts_per_day" in keys:
-        return normalize_start_hour(row["work_start_hour"]), normalize_shifts(row["shifts_per_day"])
+        return (
+            normalize_start_hour(row["work_start_hour"]),
+            normalize_shifts(row["shifts_per_day"]),
+            factory_shift_caps(),
+        )
     return None
 
 
@@ -3009,10 +3080,45 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return redirect(url_for("index"))
         return render_template(
             "import_export.html",
+            factory_settings=load_factory_settings(),
+            factory_work_days=FACTORY_WORK_DAYS,
             custom_holidays=get_db().execute(
                 "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
             ).fetchall(),
         )
+
+    @app.route("/admin/settings/factory", methods=["POST"])
+    def admin_save_factory_schedule():
+        if session.get("role") != "admin":
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        anchor = "factory-schedule"
+        current = load_factory_settings()
+        work_days = request.form.get("work_days", "").strip()
+        if work_days not in FACTORY_WORK_DAYS:
+            flash("Wybierz, w jakie dni pracuje fabryka.", "error")
+            return redirect(url_for("data_page", _anchor=anchor))
+        settings: dict[str, Any] = {"work_days": work_days}
+        for field in ("shifts_weekdays", "shifts_saturday", "shifts_sunday"):
+            # Pole wyłączone na stronie (np. niedziela przy pracy pon–pt) nie jest wysyłane: zostaje wartość zapisana.
+            text = request.form.get(field, "").strip()
+            if text and text not in {"1", "2", "3"}:
+                flash("Liczba zmian musi wynosić 1, 2 lub 3.", "error")
+                return redirect(url_for("data_page", _anchor=anchor))
+            settings[field] = int(text) if text else current[field]
+        db = get_db()
+        save_factory_settings(settings)
+        recalculate_machine_downtime(db)
+        db.commit()
+        log_user_activity(
+            "update_factory_schedule",
+            f"Zmieniono harmonogram pracy fabryki: {FACTORY_WORK_DAYS[work_days]}, zmiany pn–pt: "
+            f"{settings['shifts_weekdays']}, sobota: {settings['shifts_saturday']}, niedziela: {settings['shifts_sunday']}.",
+            target_type="settings",
+            user_id=session.get("user_id"),
+        )
+        flash("Harmonogram pracy fabryki został zapisany, czasy wykluczenia z produkcji przeliczone.", "success")
+        return redirect(url_for("data_page", _anchor=anchor))
 
     @app.route("/admin/data", methods=["GET", "POST"])
     def legacy_admin_data_page():
@@ -3280,7 +3386,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 request.args.get("serial_number", "").strip(),
             ),
         ).fetchone()
-        schedule = machine_schedule(int(row["id"])) if row else (DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS)
+        schedule = (
+            machine_schedule(int(row["id"]))
+            if row
+            else (DEFAULT_WORK_START_HOUR, DEFAULT_SHIFTS, factory_shift_caps())
+        )
         return jsonify({"hours": calculate_downtime_hours(occurrence_at, repaired_at, schedule)})
 
     @app.route("/api/record/<int:record_id>")
@@ -3741,6 +3851,9 @@ def save_attachment(record_id: int, file_storage: Any) -> None:
 
 def init_db() -> None:
     db = get_db()
+    settings_table_added = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
+    ).fetchone() is None
     db.executescript(SCHEMA)
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
@@ -3846,8 +3959,9 @@ def init_db() -> None:
         """
     )
     materialize_completed_scheduled_events()
-    if work_window_added:
-        # Okna pracy maszyn pojawiły się dopiero teraz: automatyczne czasy wykluczenia liczymy od nowa.
+    if work_window_added or settings_table_added:
+        # Okna pracy maszyn lub harmonogram fabryki pojawiły się dopiero teraz:
+        # automatyczne czasy wykluczenia liczymy od nowa.
         recalculate_machine_downtime(db)
     db.commit()
 
@@ -4819,6 +4933,7 @@ def load_stats_inputs() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         item["occurrence_at"] = parse_datetime(row["occurrence_at"])
         item["repaired_at"] = parse_datetime(row["repaired_at"])
         item["downtime_hours"] = effective_downtime_hours(row)
+        item["factory_shifts"] = factory_shift_caps()
         records.append(item)
     scheduled = []
     for row in db.execute(

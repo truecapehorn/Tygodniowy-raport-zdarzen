@@ -63,6 +63,71 @@
     </section>
     {% endif %}
 
+{% if user_role == 'admin' %}
+<section class="card" id="factory-schedule">
+    <div class="card-title">Harmonogram pracy fabryki <small class="u-text-transform-none">Dni i zmiany używane do liczenia „Wykluczenia z prod.” i MTBF</small></div>
+    <form method="post" action="{{ url_for('admin_save_factory_schedule') }}" autocomplete="off" id="factory-schedule-form">
+        <div class="form-grid3">
+            <div class="field">
+                <label for="factory-work-days">Fabryka pracuje</label>
+                <select id="factory-work-days" name="work_days">
+                    {% for value, label in factory_work_days.items() %}
+                    <option value="{{ value }}"{% if factory_settings.work_days == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field">
+                <label for="factory-shifts-weekdays">Zmiany w pn–pt</label>
+                <select id="factory-shifts-weekdays" name="shifts_weekdays">
+                    {% for count in (1, 2, 3) %}
+                    <option value="{{ count }}"{% if factory_settings.shifts_weekdays == count %} selected{% endif %}>{{ count }} {{ 'zmiana' if count == 1 else 'zmiany' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field" data-weekend-field="mon_sat mon_sun">
+                <label for="factory-shifts-saturday">Zmiany w sobotę</label>
+                <select id="factory-shifts-saturday" name="shifts_saturday">
+                    {% for count in (1, 2, 3) %}
+                    <option value="{{ count }}"{% if factory_settings.shifts_saturday == count %} selected{% endif %}>{{ count }} {{ 'zmiana' if count == 1 else 'zmiany' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field" data-weekend-field="mon_sun">
+                <label for="factory-shifts-sunday">Zmiany w niedzielę</label>
+                <select id="factory-shifts-sunday" name="shifts_sunday">
+                    {% for count in (1, 2, 3) %}
+                    <option value="{{ count }}"{% if factory_settings.shifts_sunday == count %} selected{% endif %}>{{ count }} {{ 'zmiana' if count == 1 else 'zmiany' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <p class="transfer-description u-margin-top-0-75rem">
+            Maszyna pracuje co najwyżej tyle zmian, ile ma fabryka danego dnia, i nie więcej niż ustawiono w jej karcie
+            w panelu maszyn (liczba zmian i godzina startu). „3 zmiany” w pn–pt oznacza brak ograniczenia po stronie fabryki.
+            Dni wolne od pracy nie wchodzą do czasu wykluczenia ani do MTBF. Zapis przelicza automatycznie liczone
+            czasy wszystkich zdarzeń; wartości wpisane ręcznie zostają bez zmian. Święta nie są jeszcze uwzględniane.
+        </p>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary btn-sm">Zapisz harmonogram</button>
+        </div>
+    </form>
+</section>
+<script>
+(() => {
+    const form = document.getElementById('factory-schedule-form');
+    if (!form) return;
+    const mode = form.querySelector('#factory-work-days');
+    const sync = () => form.querySelectorAll('[data-weekend-field]').forEach(field => {
+        const active = field.dataset.weekendField.split(' ').includes(mode.value);
+        field.style.display = active ? '' : 'none';
+        field.querySelector('select').disabled = !active;
+    });
+    mode.addEventListener('change', sync);
+    sync();
+})();
+</script>
+{% endif %}
+
 <section class="card" id="custom-holidays">
     <div class="card-title">Oznaczenia dni w kalendarzu <small class="u-text-transform-none">Dodaj dzień lub zakres</small></div>
     <form method="post" action="{{ url_for('admin_add_holiday') }}" autocomplete="off">

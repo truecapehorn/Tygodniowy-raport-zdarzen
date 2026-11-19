@@ -15,7 +15,10 @@ Definitions used by the panel
                  the next failure of the same machine (intervals ending in the period).
                  Only the part of the interval inside the machine's daily working window
                  counts: it starts at ``work_start_hour`` and lasts ``shifts_per_day`` x 8 h
-                 (default 1 shift from 07:00). Weekends and holidays are not subtracted.
+                 (default 1 shift from 07:00), but only on the factory's working days and
+                 for at most the number of shifts the factory runs that day
+                 (``factory_shifts`` = Mon-Fri, Saturday, Sunday; 0 = day off).
+                 Public holidays are not subtracted.
 * Plan         - planned events (``Własne`` excluded): done / (done + overdue).
 """
 
@@ -33,6 +36,8 @@ DEFAULT_PRESET = "12w"
 SHIFT_HOURS = 8
 DEFAULT_SHIFTS = 1
 DEFAULT_WORK_START_HOUR = 7
+DEFAULT_FACTORY_SHIFTS = (3, 0, 0)  # pon-pt do 3 zmian, sobota i niedziela wolne
+NO_FACTORY_LIMIT = (3, 3, 3)
 MAX_SHIFTS = 3
 PARETO_LIMIT = 10
 OVERDUE_LIMIT = 8
@@ -84,26 +89,48 @@ def normalize_start_hour(value: Any) -> int:
     return hour if 0 <= hour <= 23 else DEFAULT_WORK_START_HOUR
 
 
-def working_hours_between(start: datetime, end: datetime, start_hour: Any = None, shifts: Any = None) -> float:
-    """Hours of ``start..end`` that fall inside the machine's daily working window.
+def normalize_factory_shifts(value: Any) -> tuple[int, int, int]:
+    """Shifts the factory runs on Mon-Fri, Saturday and Sunday (0..3 each); no value means no limit."""
+    if value is None:
+        return NO_FACTORY_LIMIT
+    try:
+        weekdays, saturday, sunday = (int(item) for item in value)
+    except (TypeError, ValueError):
+        return DEFAULT_FACTORY_SHIFTS
+    clamp = lambda item: max(0, min(MAX_SHIFTS, item))  # noqa: E731
+    return clamp(weekdays), clamp(saturday), clamp(sunday)
 
-    The window begins at ``start_hour`` and lasts ``shifts`` x 8 h, so it may run past midnight
-    (e.g. one shift from 22:00 works until 06:00 the next day). Three shifts cover the whole day.
+
+def working_hours_between(
+    start: datetime,
+    end: datetime,
+    start_hour: Any = None,
+    shifts: Any = None,
+    factory_shifts: Any = None,
+) -> float:
+    """Hours of ``start..end`` that fall inside the machine's working time.
+
+    On every day the window begins at ``start_hour`` and lasts ``shifts`` x 8 h (so it may run past
+    midnight, e.g. one shift from 22:00 works until 06:00). The machine works at most as many shifts
+    as the factory runs that weekday: ``factory_shifts`` is ``(Mon-Fri, Saturday, Sunday)`` and
+    ``0`` means the day is off. A window belongs to the day it starts on. Without
+    ``factory_shifts`` the factory is assumed to work every day.
     """
     if end <= start:
         return 0.0
-    window_hours = min(normalize_shifts(shifts) * SHIFT_HOURS, 24)
-    if window_hours >= 24:
-        return (end - start).total_seconds() / 3600
+    machine_shifts = normalize_shifts(shifts)
+    caps = normalize_factory_shifts(factory_shifts)
     hour = normalize_start_hour(start_hour)
     total = 0.0
     day = start.date() - timedelta(days=1)  # a window that began the day before may still be running
     while day <= end.date():
-        window_start = datetime.combine(day, time(hour))
-        low = max(window_start, start)
-        high = min(window_start + timedelta(hours=window_hours), end)
-        if high > low:
-            total += (high - low).total_seconds()
+        day_shifts = min(machine_shifts, caps[max(0, day.weekday() - 4)])
+        if day_shifts:
+            window_start = datetime.combine(day, time(hour))
+            low = max(window_start, start)
+            high = min(window_start + timedelta(hours=day_shifts * SHIFT_HOURS), end)
+            if high > low:
+                total += (high - low).total_seconds()
         day += timedelta(days=1)
     return total / 3600
 
@@ -227,6 +254,7 @@ def failure_intervals(records: Iterable[dict[str, Any]]) -> list[tuple[date, int
             hours = working_hours_between(
                 previous_end, current["occurrence_at"],
                 current.get("work_start_hour"), current.get("shifts_per_day"),
+                current.get("factory_shifts"),
             )
             intervals.append((current["occurrence_at"].date(), machine_id, hours))
     return intervals
@@ -315,7 +343,8 @@ def compute_stats(
     """Build the whole payload of the statistics panel.
 
     ``records``: dicts with machine_id, machine_name, machine_type, serial_number, event_type,
-    occurrence_at, repaired_at (datetime | None), shifts_per_day (1-3, default 1) and work_start_hour (0-23, default 7) (working window for MTBF),
+    occurrence_at, repaired_at (datetime | None), shifts_per_day (1-3, default 1), work_start_hour (0-23, default 7) and factory_shifts
+    ((Mon-Fri, Sat, Sun) shifts run by the factory; missing = no limit) (working time for MTBF),
     downtime_hours (used for downtime and MTTR)
     and the four cost columns + total_cost.
     ``scheduled``: dicts with machine_id, machine_name, machine_type, event_type, description,
@@ -474,7 +503,7 @@ def compute_stats(
             "grouping": grouping,
             "machine_id": machine_id,
             "record_count": current_metrics["record_count"],
-            "mtbf_note": "MTBF liczony w godzinach pracy maszyny (okno pracy: godzina startu i liczba zmian × 8 h, ustawiane w panelu maszyn; domyślnie 1 zmiana od 7:00). Weekendy i święta nie są odejmowane.",
+            "mtbf_note": "MTBF liczony w godzinach pracy maszyny: okno pracy (godzina startu i liczba zmian × 8 h, ustawiane w panelu maszyn; domyślnie 1 zmiana od 7:00) tylko w dni i zmiany pracy fabryki (Ustawienia). Święta nie są odejmowane.",
         },
         "kpis": build_kpis(current_metrics, previous_metrics),
         "buckets": bucket_payload,

@@ -21,6 +21,7 @@ from app import (
     import_machine_workbook,
     init_db,
     log_user_activity,
+    save_factory_settings,
 )
 
 
@@ -1769,6 +1770,9 @@ class RepairReportAppTests(unittest.TestCase):
     def test_dashboard_kpis_use_all_records_from_current_month_not_visible_limit(self):
         with self.client.session_transaction() as session:
             session["role"] = "admin"
+        with self.app.app_context():  # 1. dzień miesiąca bywa weekendem: fabryka pracuje codziennie
+            save_factory_settings({"work_days": "mon_sun", "shifts_weekdays": 3, "shifts_saturday": 3, "shifts_sunday": 3})
+            get_db().commit()
         month_start = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         records = [
             (month_start, None, "Miesięczny rekord starszy"),

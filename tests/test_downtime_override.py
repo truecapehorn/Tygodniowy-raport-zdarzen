@@ -6,7 +6,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from app import create_app, get_db
+from app import create_app, get_db, save_factory_settings
 from stats import compute_stats
 
 NOW = datetime(2026, 11, 14, 12, 0)
@@ -36,8 +36,10 @@ class DowntimeOverrideTests(unittest.TestCase):
             "SECRET_KEY": "test",
         })
         self.client = self.app.test_client()
-        # Maszyna pracuje całą dobę (3 zmiany), więc czas wykluczenia = różnica dat, jak w prostych przykładach testów.
+        # Fabryka i maszyna pracują całą dobę przez 7 dni, więc czas wykluczenia = różnica dat,
+        # jak w prostych przykładach testów.
         with self.app.app_context():
+            save_factory_settings({"work_days": "mon_sun", "shifts_weekdays": 3, "shifts_saturday": 3, "shifts_sunday": 3})
             db = get_db()
             db.execute(
                 "INSERT INTO machines(name, machine_type, serial_number, shifts_per_day) VALUES (?, ?, ?, 3)",

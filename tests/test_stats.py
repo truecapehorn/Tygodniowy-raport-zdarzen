@@ -11,6 +11,7 @@ from stats import (
     failure_intervals,
     previous_range,
     resolve_range,
+    normalize_factory_shifts,
     working_hours_between,
 )
 
@@ -114,6 +115,43 @@ class StatsCalculationTests(unittest.TestCase):
         self.assertEqual(round(working_hours_between(start, end, 6, 2), 2), 14.6)  # 6-22: 9 h + 5,6 h
         self.assertEqual(round(working_hours_between(start, end, 22, 1), 2), 8.0)  # 22-6 przez północ
         self.assertEqual(round(working_hours_between(start, end, 7, 3), 2), 22.6)  # cała doba
+
+    def test_weekend_is_skipped_when_factory_is_off(self):
+        friday, monday = datetime(2026, 10, 23, 14, 0), datetime(2026, 10, 26, 10, 0)
+        self.assertEqual(working_hours_between(friday, monday, 7, 1, (3, 0, 0)), 4.0)   # 1 h pt + 3 h pn
+        self.assertEqual(working_hours_between(friday, monday, 7, 1, (3, 1, 0)), 12.0)  # + sobota 7-15
+        self.assertEqual(working_hours_between(friday, monday, 7, 1, (3, 1, 1)), 20.0)  # + niedziela 7-15
+        self.assertEqual(working_hours_between(friday, monday, 7, 1), 20.0)             # brak ograniczeń fabryki
+
+    def test_machine_never_works_more_shifts_than_factory_runs(self):
+        friday, monday = datetime(2026, 10, 23, 14, 0), datetime(2026, 10, 26, 10, 0)
+        # maszyna 3 zmiany, fabryka w sobotę 1 zmiana (7-15), niedziela wolna
+        # pt 14:00 -> sob 7:00 (17 h, okno piątku) + sob 7-15 (8 h) + pn 7-10 (3 h)
+        self.assertEqual(working_hours_between(friday, monday, 7, 3, (3, 1, 0)), 28.0)
+        # maszyna 1 zmiana, fabryka 3 zmiany w niedzielę: maszyna zostaje przy swojej jednej
+        self.assertEqual(working_hours_between(friday, monday, 7, 1, (3, 3, 3)), 20.0)
+
+    def test_friday_night_shift_runs_into_saturday_morning(self):
+        # 3 zmiany od 7:00 w pt: okno pt 7:00 - sob 7:00 należy do piątku; sobota wolna, wiec 17 h + 3 h w pn
+        friday, monday = datetime(2026, 10, 23, 14, 0), datetime(2026, 10, 26, 10, 0)
+        self.assertEqual(working_hours_between(friday, monday, 7, 3, (3, 0, 0)), 20.0)
+
+    def test_normalize_factory_shifts(self):
+        self.assertEqual(normalize_factory_shifts(None), (3, 3, 3))
+        self.assertEqual(normalize_factory_shifts((2, 1, 0)), (2, 1, 0))
+        self.assertEqual(normalize_factory_shifts((9, -1, 2)), (3, 0, 2))
+        self.assertEqual(normalize_factory_shifts("x"), (3, 0, 0))
+
+    def test_mtbf_skips_factory_days_off(self):
+        # Awaria w piątek 14:00, naprawa 15:00; kolejna w poniedziałek 10:00 (fabryka pracuje pn-pt, 1 zmiana od 7:00).
+        records = [
+            record(1, 1, "Awaria", datetime(2026, 11, 6, 14), datetime(2026, 11, 6, 15), 1.0, shifts=1),
+            record(2, 1, "Awaria", datetime(2026, 11, 9, 10), datetime(2026, 11, 9, 11), 1.0, shifts=1),
+        ]
+        for item in records:
+            item["factory_shifts"] = (3, 0, 0)
+        payload = compute_stats(records, [], preset="4w", now=NOW)
+        self.assertEqual(kpi(payload, "mtbf_h")["value"], 3.0)  # tylko pn 7:00-10:00
 
     def test_failure_outside_working_hours_counts_from_next_shift(self):
         # Awaria po zmianie (15:00), naprawa następnego dnia o 10:00: licząc 6-14 tylko 4 h pracy.
