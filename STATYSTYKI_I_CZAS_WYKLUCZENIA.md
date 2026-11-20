@@ -17,6 +17,10 @@ Opis dotyczy stanu kodu z gałęzi głównej repozytorium (ostatni commit: 19.11
 | Wykresy | `static/js/stats.js` |
 | Testy | `tests/test_stats.py`, `tests/test_machine_shifts.py`, `tests/test_downtime_override.py` |
 
+Zrzuty ekranu w dokumencie pochodzą z aplikacji uruchomionej na **danych demonstracyjnych**
+(6 maszyn, ok. 130 zdarzeń) i leżą w katalogu `docs/screenshots/`. Dokument należy zapisać
+w katalogu głównym repozytorium, wtedy ścieżki do obrazków będą poprawne.
+
 ---
 
 ## 1. Czas wykluczenia z produkcji
@@ -58,6 +62,10 @@ i jest liczona jako zmiana piątkowa.
 
 Błędne lub puste wartości są zamieniane na domyślne (start 7:00, 1 zmiana).
 
+Ustawia się je w panelu **Maszyny** (karta maszyny → Edytuj):
+
+![Karta maszyny: liczba zmian i początek pracy](docs/screenshots/maszyna-okno-pracy.png)
+
 ### 1.3. Harmonogram fabryki
 
 W **Ustawienia → Harmonogram pracy fabryki** wybiera się:
@@ -76,6 +84,8 @@ zmiany_w_dniu = min(zmiany_maszyny, zmiany_fabryki_dla_tego_dnia_tygodnia)
 
 Wartość domyślna fabryki to pon–pt z „3 zmianami", czyli bez ograniczenia – wtedy o zmianach
 decyduje wyłącznie ustawienie maszyny, a sobota i niedziela są wolne.
+
+![Ustawienia: harmonogram pracy fabryki](docs/screenshots/harmonogram-fabryki.png)
 
 ### 1.4. Algorytm (`working_hours_between`)
 
@@ -103,6 +113,12 @@ Założenie: fabryka pon–pt, bez limitu zmian. Wyniki sprawdzone na rzeczywist
 | 3 zmiany | śr 10:00 → czw 9:36 | cała doba, brak odejmowania | **23,6 h** |
 
 ### 1.6. Kiedy wartość jest liczona
+
+![Nowy rekord: wykluczenie z prod. liczone automatycznie z dat](docs/screenshots/nowy-rekord-wykluczenie.png)
+
+Na zrzucie: awaria w piątek 13-11-2026 14:00, naprawa w poniedziałek 16-11-2026 10:00,
+maszyna z 1 zmianą od 7:00. Pole „Wykluczenie z prod.[h]" podpowiada **4 h** (to pierwszy
+przykład z tabeli w rozdz. 1.5), a nie 68 h różnicy kalendarzowej.
 
 - **Nowy rekord / edycja** – po wpisaniu dat (i wyborze maszyny) formularz pyta serwer
   (`/api/downtime-hours`) i podpowiada wynik w polu „Wykluczenie z prod.[h]". Cała reguła jest
@@ -133,6 +149,8 @@ z dat. To właśnie ta efektywna wartość trafia do statystyk, eksportu i PDF.
 ---
 
 ## 2. Statystyki projektu
+
+![Statystyki: filtry i wskaźniki KPI](docs/screenshots/statystyki-kpi.png)
 
 Strona **Statystyki** (`/admin/statystyki`) jest dostępna tylko dla administratora. Dane
 pobiera z `/api/stats`, a obliczenia wykonuje moduł `stats.py`, który nie zależy od Flaska ani
@@ -175,7 +193,7 @@ dla okresu do 190 dni, miesiące dla dłuższego.
 | **Awarie** | liczba rekordów `Awaria` w okresie | |
 | **Przestoje awaryjne** | suma czasu wykluczenia z produkcji wszystkich awarii w okresie [h] | awaria bez daty naprawy liczy się jako 0 h |
 | **MTTR** | suma czasu wykluczenia **awarii zamkniętych** ÷ liczba awarii zamkniętych [h] | zamknięta = ma datę naprawy |
-| **MTBF** | średnia z odstępów roboczych między awariami tej samej maszyny [h] | patrz rozdz. 2.4 |
+| **MTBF** | średnia z odstępów roboczych między awariami tej samej maszyny | liczony w godzinach pracy; wyświetlany w godzinach, a od 48 h w dniach (godziny ÷ 24), patrz rozdz. 2.4 |
 | **Koszty łącznie** | suma kosztów łącznych **wszystkich** zdarzeń w okresie | |
 | **Koszt jednej awarii** | koszty łączne awarii ÷ liczba awarii | |
 | **Udział awarii w zdarzeniach** | awarie ÷ wszystkie zdarzenia w okresie × 100 % | |
@@ -200,6 +218,12 @@ samej maszyny.
 
 Maszyna z jedną awarią w całej historii nie tworzy żadnego odstępu, więc dla niej MTBF jest
 pusty (`n = 0`).
+
+**Uwaga o jednostce.** MTBF jest liczony w **godzinach pracy**, ale przy wartościach od 48 h
+interfejs pokazuje go w „dniach", dzieląc godziny przez 24 (nie przez długość zmiany). Wartość
+„5,9 dni" na zrzucie oznacza więc ok. 142 godziny pracy maszyny, a nie 5,9 dnia kalendarzowego
+ani roboczego. Maszyna pracująca na 1 zmianie ma 8 godzin pracy na dobę, więc taki odstęp
+trwa wtedy około 18 dni roboczych.
 
 Przykład: 1 zmiana od 7:00. Awaria 1 naprawiona w środę 12:00, awaria 2 w poniedziałek 9:00.
 
@@ -235,8 +259,14 @@ Lista **zaległych zdarzeń** pod wykresami jest niezależna od wybranego okresu
 - **Tabela maszyn** – dla każdej maszyny: liczba zdarzeń i awarii, przestój, MTTR, MTBF, koszt
   łączny i data ostatniej awarii; domyślnie sortowana malejąco po przestoju.
 
+![Statystyki: tabela maszyn](docs/screenshots/statystyki-tabela-maszyn.png)
+
 Kliknięcie słupka na wykresie trendu lub Pareto otwiera stronę **Filtrowanie** z awariami z danego
 okresu lub maszyny.
+
+Cała strona (dane demonstracyjne):
+
+![Statystyki: cała strona](docs/screenshots/statystyki-pelna.png)
 
 ---
 
