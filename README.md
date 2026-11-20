@@ -104,11 +104,9 @@ fikcyjne dane demonstracyjne.
 ![Strona główna aplikacji z listą ostatnich rekordów](docs/screenshots/strona-glowna.png)
 
 Strona główna (`/`) pokazuje rejestr ostatnich zdarzeń: datę, maszynę, rodzaj
-zdarzenia, opis, przyczynę, sposób naprawy i informację o załącznikach. Nad listą
-znajdują się kafelki podsumowujące bieżący miesiąc (liczba awarii, przestoje,
-koszty i zdarzenia bez daty naprawy). Listę można zawęzić do okresu (tydzień,
-miesiąc, rok, 2 lata albo wszystkie rekordy) i grupować dziennie lub
-tygodniowo. Kliknięcie wiersza
+zdarzenia, opis, przyczynę, sposób naprawy i informację o załącznikach. Listę
+można zawęzić do okresu (tydzień, miesiąc, rok, 2 lata albo wszystkie rekordy)
+i grupować dziennie lub tygodniowo. Kliknięcie wiersza
 otwiera szczegóły rekordu; zależnie od uprawnień można go edytować lub usunąć,
 a także pobrać jego raport PDF i załączniki.
 
@@ -191,8 +189,8 @@ produkcyjne (na przykład budynek), można wyłączyć ze statystyk w panelu mas
 pole **Uwzględniaj w statystykach** w formularzu maszyny (domyślnie *Tak*). Wyłączona
 maszyna jest pomijana we wszystkich wskaźnikach, wykresach, tabeli maszyn i liście
 zaległych zdarzeń, a nad wskaźnikami wyświetla się lista pominiętych maszyn.
-Ustawienie dotyczy wyłącznie strony Statystyki: rejestr, filtrowanie, planowanie
-i kafelki strony głównej nadal uwzględniają wszystkie maszyny.
+Ustawienie dotyczy wyłącznie strony Statystyki; rejestr, filtrowanie i planowanie
+nadal uwzględniają wszystkie maszyny.
 
 | Wskaźnik | Jak jest liczony |
 | --- | --- |

@@ -1,5 +1,4 @@
 import io
-import json
 import re
 import sqlite3
 import tempfile
@@ -824,10 +823,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn('<option value="Przegląd">', form_page)
         home_page = self.client.get("/?period=all").get_data(as_text=True)
         self.assertIn("na 15-12-2020 13:45.", home_page)
-        self.assertIn('id="kpi-weekly-failures"', home_page)
-        self.assertIn('id="kpi-downtime"', home_page)
-        self.assertIn('id="kpi-cost"', home_page)
-        self.assertIn('id="kpi-unrepaired"', home_page)
+        self.assertNotIn('class="dashboard-kpis"', home_page)
         self.assertIn('class="scheduled-summary" aria-label="Podsumowanie zdarzeń"', html)
         self.assertIn('class="u-color-var-accent">1</strong>', html)
         self.assertIn('class="u-color-var-green">0</strong>', html)
@@ -1767,46 +1763,9 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn("Rekord okresu 2", all_page)
         self.assertIn("Tydzień", all_page)
 
-    def test_dashboard_kpis_use_all_records_from_current_month_not_visible_limit(self):
+    def test_dashboard_kpis_are_removed_from_homepage(self):
         with self.client.session_transaction() as session:
             session["role"] = "admin"
-        with self.app.app_context():  # 1. dzień miesiąca bywa weekendem: fabryka pracuje codziennie
-            save_factory_settings({"work_days": "mon_sun", "shifts_weekdays": 3, "shifts_saturday": 3, "shifts_sunday": 3})
-            get_db().commit()
-        month_start = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        records = [
-            (month_start, None, "Miesięczny rekord starszy"),
-            (month_start.replace(hour=8), month_start.replace(hour=9), "Miesięczny rekord widoczny"),  # w oknie pracy 7–15
-            (month_start - timedelta(minutes=1), None, "Rekord z poprzedniego miesiąca"),
-        ]
-        for occurrence_at, repaired_at, description in records:
-            form = {
-                "occurrence_at": occurrence_at.strftime("%Y-%m-%dT%H:%M"),
-                "machine_name": description,
-                "machine_type": "Typ",
-                "serial_number": description,
-                "event_type": "Awaria",
-                "description": description,
-                "material_cost": "10",
-            }
-            if repaired_at:
-                form["repaired_at"] = repaired_at.strftime("%Y-%m-%dT%H:%M")
-            self.client.post("/", data=form)
-
-        response = self.client.get("/?limit=1")
-        page = response.get_data(as_text=True)
-        match = re.search(r"const DASHBOARD_KPIS = (\{.*?\});", page)
-        self.assertIsNotNone(match)
-        kpis = json.loads(match.group(1))
-        self.assertEqual(kpis["failures"], 2)
-        self.assertEqual(kpis["downtime"], 1)
-        self.assertEqual(kpis["cost"], 20)
-        self.assertEqual(kpis["unrepaired"], 1)
-        self.assertNotIn("Miesięczny rekord starszy", page)
-        self.assertNotIn("Rekord z poprzedniego miesiąca", page)
-        self.assertIn("Awarie w tym miesiącu", page)
-
-    def test_dashboard_kpis_are_hidden_from_non_admin_users(self):
         response = self.client.get("/")
         page = response.get_data(as_text=True)
 

@@ -279,12 +279,8 @@ Cała strona (dane demonstracyjne):
    poprawić ręcznie (rozdz. 1.7), ale wpływa to wtedy na każdą statystykę korzystającą z tego pola.
 2. **MTTR liczy tylko awarie zamknięte**, a **przestoje** wszystkie awarie, przy czym otwarte
    dają 0 h. Awaria otwarta od tygodni nie podnosi więc przestojów, dopóki nie zostanie naprawiona.
-3. **Kafelki strony głównej a statystyki.** Kafelek „Przestoje w tym miesiącu" na stronie głównej sumuje czas
-   wykluczenia **wszystkich** rekordów bieżącego miesiąca (kolumna `downtime_hours`, niezależnie
-   od rodzaju zdarzenia) i uwzględnia wszystkie maszyny. Strona Statystyki liczy przestoje
-   **tylko z awarii** i tylko z maszyn z włączonym `include_in_stats`. Liczby mogą się różnić.
-4. **Święta** nie są odejmowane ani od wykluczenia, ani od MTBF.
-5. **Zmiana okna lub harmonogramu zmienia historię.** Po zmianie ustawień maszyny lub fabryki
+3. **Święta** nie są odejmowane ani od wykluczenia, ani od MTBF.
+4. **Zmiana okna lub harmonogramu zmienia historię.** Po zmianie ustawień maszyny lub fabryki
    wartości automatyczne starych rekordów są przeliczane według nowych reguł, więc statystyki
    z przeszłości mogą się zmienić. Wartości z korektą ręczną pozostają bez zmian.
-6. **Mała próba.** Przy `n < 3` MTTR, MTBF i realizacja planu są tylko orientacyjne.
+5. **Mała próba.** Przy `n < 3` MTTR, MTBF i realizacja planu są tylko orientacyjne.
