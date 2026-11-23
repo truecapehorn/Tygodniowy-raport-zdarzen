@@ -2954,8 +2954,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             latest_record_groups[-1]["records"].append(record)
         due_events = get_due_scheduled_events()
         for event in due_events:
+            description = " ".join(str(event["description"] or "").split())
+            if len(description) > 80:
+                description = description[:79].rstrip() + "…"
+            description_suffix = f" — {description}" if description else ""
             flash(
-                f"Maszyna {event['name']} ma zaplanowane zdarzenie {event['event_type'].lower()} na {format_datetime(event['planned_at'])}.",
+                f"Maszyna {event['name']} ma zaplanowane zdarzenie {event['event_type'].lower()} na {format_datetime(event['planned_at'])}{description_suffix}.",
                 "info",
             )
         return render_template(

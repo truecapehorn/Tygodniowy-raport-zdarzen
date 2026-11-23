@@ -822,7 +822,7 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertNotIn('<option value="Awaria">', form_page)
         self.assertIn('<option value="Przegląd">', form_page)
         home_page = self.client.get("/?period=all").get_data(as_text=True)
-        self.assertIn("na 15-12-2020 13:45.", home_page)
+        self.assertIn("na 15-12-2020 13:45 — Coroczny przegląd.", home_page)
         self.assertNotIn('class="dashboard-kpis"', home_page)
         self.assertIn('class="scheduled-summary" aria-label="Podsumowanie zdarzeń"', html)
         self.assertIn('class="u-color-var-accent">1</strong>', html)
