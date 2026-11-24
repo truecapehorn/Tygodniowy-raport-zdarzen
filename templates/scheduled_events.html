@@ -410,9 +410,9 @@ data-notes="{{ event.notes or '' }}"
         <div id="scheduled-modal-content" class="detail-grid"></div>
         <form id="scheduled-modal-edit-form" method="post" class="u-display-none">
             <div class="scheduled-edit-grid">
-                <div class="field"><label for="edit-machine-name">Maszyna</label><input id="edit-machine-name" name="machine_name" required></div>
-                <div class="field"><label for="edit-machine-type">Typ</label><input id="edit-machine-type" name="machine_type" required></div>
-                <div class="field"><label for="edit-serial-number">Numer seryjny</label><input id="edit-serial-number" name="serial_number" required></div>
+                <div class="field"><label for="edit-machine-name">Maszyna</label><input id="edit-machine-name" name="machine_name" list="scheduled-machine-list" required><datalist id="scheduled-machine-list"></datalist></div>
+                <div class="field"><label for="edit-machine-type">Typ</label><input id="edit-machine-type" name="machine_type" list="scheduled-type-list" required><datalist id="scheduled-type-list"></datalist></div>
+                <div class="field"><label for="edit-serial-number">Numer seryjny</label><input id="edit-serial-number" name="serial_number" list="scheduled-serial-list" required><datalist id="scheduled-serial-list"></datalist></div>
                 <div class="field">
                     <label for="edit-event-type">Rodzaj zdarzenia</label>
                     <select id="edit-event-type" name="event_type">
@@ -603,9 +603,25 @@ function openScheduledModal(row) {
     document.getElementById('edit-repair-method').value = repairMethod;
     document.getElementById('edit-replaced-parts').value = replacedParts;
     document.getElementById('edit-notes').value = notes;
+    refreshScheduledMachineChoices();
     setScheduledEditMode(false);
     scheduledModal.classList.add('open');
 }
+
+async function refreshScheduledMachineChoices() {
+    const machine = document.getElementById('edit-machine-name');
+    const type = document.getElementById('edit-machine-type');
+    const serial = document.getElementById('edit-serial-number');
+    const params = new URLSearchParams({machine: machine.value, machine_type: type.value, serial_number: serial.value});
+    const response = await fetch(`/api/machines?${params}`);
+    if (!response.ok) return;
+    const data = await response.json();
+    document.getElementById('scheduled-machine-list').innerHTML = (data.machines || []).map(v => `<option value="${escapeScheduledHtml(v)}">`).join('');
+    document.getElementById('scheduled-type-list').innerHTML = (data.types || []).map(v => `<option value="${escapeScheduledHtml(v)}">`).join('');
+    document.getElementById('scheduled-serial-list').innerHTML = (data.serial_numbers || []).map(v => `<option value="${escapeScheduledHtml(v)}">`).join('');
+}
+['edit-machine-name', 'edit-machine-type'].forEach(id => document.getElementById(id).addEventListener('change', refreshScheduledMachineChoices));
+document.getElementById('edit-serial-number').addEventListener('focus', refreshScheduledMachineChoices);
 
 document.querySelectorAll('.calendar-scheduled-event').forEach((calendarEvent) => {
     calendarEvent.addEventListener('click', (event) => {

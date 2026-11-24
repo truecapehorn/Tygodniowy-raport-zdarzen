@@ -283,9 +283,9 @@ function buildEditForm(r, isCopy = false) {
         : '';
     return `
     <div class="form-grid u-margin-bottom-75rem">
-        <div class="field"><label>Maszyna *</label><input id="ef-machine" value="${esc(r.name)}"></div>
-        <div class="field"><label>Typ *</label><input id="ef-mtype" value="${esc(r.machine_type)}"></div>
-        <div class="field"><label>Numer *</label><input id="ef-serial" value="${esc(r.serial_number)}"></div>
+        <div class="field"><label for="ef-machine">Maszyna *</label><input id="ef-machine" list="ef-machine-list" value="${esc(r.name)}" required autocomplete="off"><datalist id="ef-machine-list"></datalist></div>
+        <div class="field"><label for="ef-mtype">Typ *</label><input id="ef-mtype" list="ef-type-list" value="${esc(r.machine_type)}" required autocomplete="off"><datalist id="ef-type-list"></datalist></div>
+        <div class="field"><label for="ef-serial">Numer *</label><input id="ef-serial" list="ef-serial-list" value="${esc(r.serial_number)}" required autocomplete="off"><datalist id="ef-serial-list"></datalist></div>
         <div class="field"><label>Rodzaj zdarzenia</label><select id="ef-event">${opts}</select></div>
         <div class="field"><label>Data wyst&#261;pienia *</label><div class="datetime-input"><input type="text" id="ef-occ" value="${esc(formatDateTime(r.occurrence_at))}" placeholder="dd-mm-rrrr gg:mm" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4} [0-9]{2}:[0-9]{2}" maxlength="16" oninput="syncNativeDateTime(this)" required title="Wpisz datę i godzinę w formacie dd-mm-rrrr gg:mm"><button type="button" class="datetime-picker" onclick="openDateTimePicker(this)" aria-label="Wybierz datę i godzinę wystąpienia"><svg class="datetime-picker-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 1a1 1 0 0 1 1 1v1h6V2a1 1 0 1 1 2 0v1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1V2a1 1 0 0 1 1-1ZM3 6v7h10V6H3Zm2 2h2v2H5V8Z"/></svg></button><input type="datetime-local" class="datetime-picker-input" value="${nativeDateTime(r.occurrence_at)}" oninput="syncDisplayDateTime(this)" onchange="syncDisplayDateTime(this)" tabindex="-1" aria-hidden="true"></div></div>
         <div class="field"><label>Data naprawienia</label><div class="datetime-input"><input type="text" id="ef-rep" value="${esc(formatDateTime(r.repaired_at))}" placeholder="dd-mm-rrrr gg:mm" pattern="[0-9]{2}-[0-9]{2}-[0-9]{4} [0-9]{2}:[0-9]{2}" maxlength="16" oninput="syncNativeDateTime(this)" title="Wpisz datę i godzinę w formacie dd-mm-rrrr gg:mm"><button type="button" class="datetime-picker" onclick="openDateTimePicker(this)" aria-label="Wybierz datę i godzinę naprawienia"><svg class="datetime-picker-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 1a1 1 0 0 1 1 1v1h6V2a1 1 0 1 1 2 0v1h1a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1V2a1 1 0 0 1 1-1ZM3 6v7h10V6H3Zm2 2h2v2H5V8Z"/></svg></button><input type="datetime-local" class="datetime-picker-input" value="${nativeDateTime(r.repaired_at)}" oninput="syncDisplayDateTime(this)" onchange="syncDisplayDateTime(this)" tabindex="-1" aria-hidden="true"></div></div>
@@ -317,6 +317,29 @@ function buildEditForm(r, isCopy = false) {
         </div>
         <div id="ef-attach-preview" style="${isCopy && !CAN_EDIT ? 'display:none' : ''}" class="u-display-flex u-gap-4rem u-flex-wrap-wrap u-margin-top-4rem"></div>
     </div>`;
+}
+
+function initEditMachineLookup() {
+    const machine = document.getElementById('ef-machine');
+    const type = document.getElementById('ef-mtype');
+    const serial = document.getElementById('ef-serial');
+    const machineList = document.getElementById('ef-machine-list');
+    const typeList = document.getElementById('ef-type-list');
+    const serialList = document.getElementById('ef-serial-list');
+    if (!machine || !type || !serial) return;
+    const refresh = async () => {
+        const params = new URLSearchParams({machine: machine.value, machine_type: type.value, serial_number: serial.value});
+        const response = await fetch(`/api/machines?${params}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        machineList.innerHTML = (data.machines || []).map(v => `<option value="${esc(v)}">`).join('');
+        typeList.innerHTML = (data.types || []).map(v => `<option value="${esc(v)}">`).join('');
+        serialList.innerHTML = (data.serial_numbers || []).map(v => `<option value="${esc(v)}">`).join('');
+    };
+    machine.addEventListener('change', refresh);
+    type.addEventListener('change', refresh);
+    serial.addEventListener('focus', refresh);
+    refresh();
 }
 
 // ── Edit attachments ─────────────────────────────────────────────
@@ -400,6 +423,7 @@ function switchToEdit() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord);
+    initEditMachineLookup();
     initEditAttachments();
     document.getElementById('modal-btn-save').innerHTML = '&#10004; Zapisz';
 }
@@ -420,6 +444,7 @@ function switchToCopy() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord, true);
+    initEditMachineLookup();
     initEditAttachments();
 }
 function switchToView() {

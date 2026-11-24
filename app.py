@@ -3368,6 +3368,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         serial_number = request.args.get("serial_number", "").strip()
         return jsonify(
             {
+                "machines": [row["name"] for row in get_db().execute("SELECT DISTINCT name FROM machines ORDER BY name")],
                 "types": list_machine_types(machine_name),
                 "serial_numbers": list_serial_numbers(machine_name, machine_type),
                 "previous_entries": list_previous_entries(machine_name, machine_type, serial_number),
