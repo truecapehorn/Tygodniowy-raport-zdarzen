@@ -299,6 +299,8 @@ function enterCalendarRecordEdit() {
     if (!document.getElementById('calendar-edit-attachment-zone')) calendarEditFiles = [];
     const textField = (label, name, value, required = false) =>
         `<div class="field"><label for="calendar-edit-${name}">${label}${required ? ' *' : ''}</label><input id="calendar-edit-${name}" value="${escapeCalendarHtml(value)}"${required ? ' required' : ''}></div>`;
+    const machineField = (label, name, value, listId) =>
+        `<div class="field"><label for="calendar-edit-${name}">${label} *</label><input id="calendar-edit-${name}" list="${listId}" value="${escapeCalendarHtml(value)}" required autocomplete="off"><datalist id="${listId}"></datalist></div>`;
     const textareaField = (label, name, value, required = false) =>
         `<div class="field"><label for="calendar-edit-${name}">${label}${required ? ' *' : ''}</label><textarea id="calendar-edit-${name}"${required ? ' required' : ''}>${escapeCalendarHtml(value)}</textarea></div>`;
     const dateTimeField = (label, name, value, required = false) =>
@@ -307,9 +309,9 @@ function enterCalendarRecordEdit() {
         `<option value="${escapeCalendarHtml(eventType)}"${eventType === record.event_type ? ' selected' : ''}>${escapeCalendarHtml(eventType)}</option>`
     ).join('');
     const basicFields = [
-        textField('MASZYNA', 'machine_name', record.name, true),
-        textField('TYP', 'machine_type', record.machine_type, true),
-        textField('NUMER', 'serial_number', record.serial_number, true),
+        machineField('MASZYNA', 'machine_name', record.name, 'calendar-machine-list'),
+        machineField('TYP', 'machine_type', record.machine_type, 'calendar-type-list'),
+        machineField('NUMER', 'serial_number', record.serial_number, 'calendar-serial-list'),
         `<div class="field"><label for="calendar-edit-event_type">RODZAJ ZDARZENIA</label><select id="calendar-edit-event_type">${options}</select></div>`,
         dateTimeField('DATA WYSTĄPIENIA', 'occurrence_at', record.occurrence_at, true),
         dateTimeField('DATA NAPRAWIENIA', 'repaired_at', record.repaired_at),
@@ -349,8 +351,28 @@ function enterCalendarRecordEdit() {
             <div class="calendar-edit-file-preview" id="calendar-edit-file-preview"></div>
         </div>`;
     initCalendarEditAttachments();
+    refreshCalendarMachineChoices();
     renderCalendarEditFilePreview();
     setCalendarActionVisibility('edit');
+}
+async function refreshCalendarMachineChoices() {
+    const machine = document.getElementById('calendar-edit-machine_name');
+    const type = document.getElementById('calendar-edit-machine_type');
+    const serial = document.getElementById('calendar-edit-serial_number');
+    if (!machine || !type || !serial) return;
+    const refresh = async () => {
+        const params = new URLSearchParams({machine: machine.value, machine_type: type.value, serial_number: serial.value});
+        const response = await fetch(`/api/machines?${params}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        document.getElementById('calendar-machine-list').innerHTML = (data.machines || []).map(v => `<option value="${escapeCalendarHtml(v)}">`).join('');
+        document.getElementById('calendar-type-list').innerHTML = (data.types || []).map(v => `<option value="${escapeCalendarHtml(v)}">`).join('');
+        document.getElementById('calendar-serial-list').innerHTML = (data.serial_numbers || []).map(v => `<option value="${escapeCalendarHtml(v)}">`).join('');
+    };
+    machine.addEventListener('change', refresh);
+    type.addEventListener('change', refresh);
+    serial.addEventListener('focus', refresh);
+    await refresh();
 }
 function syncCalendarNativeDateTime(input) {
     const value = input.value.trim();
