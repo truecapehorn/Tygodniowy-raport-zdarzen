@@ -486,12 +486,6 @@ machineDeleteForm.addEventListener('submit', (event) => {
     }
 });
 machineCloseButton.addEventListener('click', closeMachineModal);
-machineModal.addEventListener('click', (event) => {
-    if (event.target === machineModal) closeMachineModal();
-});
-document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && machineModal.classList.contains('open')) closeMachineModal();
-});
 commissioningDateInput?.addEventListener('change', updateMachineWarrantyEndDate);
 warrantyPeriodInput?.addEventListener('input', updateMachineWarrantyEndDate);
 

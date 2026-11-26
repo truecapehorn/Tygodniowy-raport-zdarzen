@@ -652,11 +652,6 @@ document.querySelectorAll('.scheduled-event-row').forEach((row) => {
 scheduledModalClose.addEventListener('click', () => scheduledModal.classList.remove('open'));
 scheduledModalEditButton.addEventListener('click', () => setScheduledEditMode(true));
 scheduledModalCancelButton.addEventListener('click', () => setScheduledEditMode(false));
-scheduledModal.addEventListener('click', (event) => {
-    if (event.target === scheduledModal) {
-        scheduledModal.classList.remove('open');
-    }
-});
 </script>
 <script src="{{ url_for('static', filename='js/calendar.js') }}"></script>
 {% endblock %}

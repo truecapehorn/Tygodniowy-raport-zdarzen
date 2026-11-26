@@ -546,12 +546,6 @@ document.getElementById('calendar-record-cancel')?.addEventListener('click', () 
 });
 document.getElementById('calendar-record-delete')?.addEventListener('click', deleteCalendarRecord);
 document.getElementById('calendar-record-pdf').addEventListener('click', exportCalendarRecordPdf);
-calendarRecordModal.addEventListener('click', event => {
-    if (event.target === calendarRecordModal) closeCalendarRecord();
-});
-document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') closeCalendarRecord();
-});
 </script>
 <script src="{{ url_for('static', filename='js/calendar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>

@@ -437,7 +437,6 @@
         if (currentRecord && currentRecord.id) window.location.href = `/record/${currentRecord.id}/pdf`;
     }
     function closeModal() { document.getElementById('record-modal').classList.remove('open'); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
     function switchToEdit() {
         document.getElementById('modal-view').style.display = 'none';
