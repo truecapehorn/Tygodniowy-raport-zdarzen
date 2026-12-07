@@ -5,7 +5,7 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-from app import create_app, get_db
+from app import create_app, get_db, scheduled_pdf_completion_fields
 
 
 class ScheduledPdfTests(unittest.TestCase):
@@ -58,6 +58,8 @@ class ScheduledPdfTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 302)
+        with self.app.app_context():
+            return int(get_db().execute("SELECT MAX(id) FROM scheduled_events").fetchone()[0])
 
     def test_pdf_exports_only_events_from_selected_month(self):
         self.create_event("2030-05-14T10:00", "Przegląd majowy")
@@ -104,6 +106,54 @@ class ScheduledPdfTests(unittest.TestCase):
         response = self.client.get("/planowanie/pdf?calendar_view=day&day=2030-05-14")
         self.assertEqual(response.status_code, 200)
         self.assertIn("filename=planowanie_dzien_2030-05-14.pdf", response.headers["Content-Disposition"])
+
+    def test_completed_tasks_get_checked_and_completion_time(self):
+        event_id = self.create_event("2030-05-14T10:00", "Wykonany przegląd")
+        self.client.post(f"/scheduled/{event_id}/done")
+
+        with self.app.app_context():
+            event = get_db().execute(
+                """
+                SELECT se.status, se.updated_at, rr.repaired_at, log.created_at AS completion_logged_at
+                FROM scheduled_events se
+                LEFT JOIN repair_records rr ON rr.id = se.repair_record_id
+                LEFT JOIN user_activity_log log
+                    ON log.id = (
+                        SELECT MAX(id) FROM user_activity_log
+                        WHERE action = 'complete_scheduled_event'
+                          AND target_type = 'scheduled_event'
+                          AND target_id = se.id
+                    )
+                WHERE se.id = ?
+                """,
+                (event_id,),
+            ).fetchone()
+
+        checked, completion_date, completion_time = scheduled_pdf_completion_fields(
+            event["status"],
+            event["repaired_at"],
+            event["completion_logged_at"],
+            event["updated_at"],
+            "Europe/Warsaw",
+        )
+        self.assertTrue(checked)
+        self.assertEqual(completion_date, datetime.now().strftime("%d.%m.%Y"))
+        self.assertIsNotNone(completion_time)
+        response = self.client.get("/scheduled/pdf?calendar_view=month&year=2030&month=5")
+        self.assertEqual(response.status_code, 200)
+
+    def test_uncompleted_task_keeps_completion_fields_blank(self):
+        checked, completion_date, completion_time = scheduled_pdf_completion_fields(
+            "planned",
+            "2030-05-14 10:00",
+            "2030-05-14T10:01:00+02:00",
+            "2030-05-14T10:02:00+02:00",
+            "Europe/Warsaw",
+        )
+
+        self.assertFalse(checked)
+        self.assertIsNone(completion_date)
+        self.assertIsNone(completion_time)
 
 
 if __name__ == "__main__":

@@ -528,6 +528,28 @@ def format_activity_datetime(value: str | None) -> str:
     return parsed.astimezone(ZoneInfo(timezone_name)).strftime("%d-%m-%Y %H:%M")
 
 
+def scheduled_pdf_completion_fields(
+    status: str,
+    repaired_at: str | None,
+    completion_logged_at: str | None,
+    updated_at: str | None,
+    timezone_name: str,
+) -> tuple[bool, str | None, str | None]:
+    if status != "done":
+        return False, None, None
+    for value in (repaired_at, completion_logged_at, updated_at):
+        if not value:
+            continue
+        try:
+            completed_at = datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        if completed_at.tzinfo is not None:
+            completed_at = completed_at.astimezone(ZoneInfo(timezone_name)).replace(tzinfo=None)
+        return True, completed_at.strftime("%d.%m.%Y"), completed_at.strftime("%H:%M")
+    return True, None, None
+
+
 def as_float(value: Any) -> float:
     if value in (None, ""):
         return 0.0
@@ -2492,6 +2514,32 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if planned_at is not None and period_start <= planned_at.date() <= period_end:
                 events.append(event)
 
+        completed_event_ids = [int(event["id"]) for event in events if event["status"] == "done"]
+        completion_metadata: dict[int, sqlite3.Row] = {}
+        db = get_db()
+        for offset in range(0, len(completed_event_ids), 900):
+            event_ids = completed_event_ids[offset:offset + 900]
+            placeholders = ",".join("?" for _ in event_ids)
+            rows = db.execute(
+                f"""
+                SELECT se.id, rr.repaired_at,
+                       completion_log.created_at AS completion_logged_at
+                FROM scheduled_events se
+                LEFT JOIN repair_records rr ON rr.id = se.repair_record_id
+                LEFT JOIN user_activity_log completion_log
+                    ON completion_log.id = (
+                        SELECT MAX(log.id)
+                        FROM user_activity_log log
+                        WHERE log.action = 'complete_scheduled_event'
+                          AND log.target_type = 'scheduled_event'
+                          AND log.target_id = se.id
+                    )
+                WHERE se.id IN ({placeholders})
+                """,
+                event_ids,
+            ).fetchall()
+            completion_metadata.update({int(row["id"]): row for row in rows})
+
         font_name, bold_font = register_record_pdf_fonts()
         content_width = A4[0] - 32 * mm
         ink = colors.HexColor("#1f2933")
@@ -2558,6 +2606,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             event_date = parse_datetime(event["planned_at"])
             planned_label = event_date.strftime("%d.%m.%Y %H:%M") if event_date else "—"
             status_label = "Wykonano" if event["status"] == "done" else "Zaplanowano"
+            metadata = completion_metadata.get(int(event["id"]))
+            is_completed, completion_date, completion_time = scheduled_pdf_completion_fields(
+                str(event["status"]),
+                metadata["repaired_at"] if metadata else None,
+                metadata["completion_logged_at"] if metadata else None,
+                event["updated_at"],
+                str(current_app.config.get("TIMEZONE", "Europe/Warsaw")),
+            )
             machine_details = [str(event["name"] or "—")]
             if event["machine_type"] not in (None, "", "-"):
                 machine_details.append(str(event["machine_type"]))
@@ -2583,10 +2639,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ]))
             completion_form = Table(
                 [[
-                    "",
+                    "X" if is_completed else "",
                     Paragraph("<b>Wykonano</b>", small_style),
-                    Paragraph("Data: __________________", small_style),
-                    Paragraph("Godzina: ________", small_style),
+                    Paragraph(f"Data: {pdf_text(completion_date or '________________')}", small_style),
+                    Paragraph(f"Godzina: {pdf_text(completion_time or '________')}", small_style),
                     Paragraph("Osoba odpowiedzialna: __________________", small_style),
                 ]],
                 colWidths=[7 * mm, 24 * mm, 44 * mm, 31 * mm, 72 * mm],
@@ -2595,6 +2651,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             completion_form.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
                 ("BOX", (0, 0), (0, 0), 0.8, accent),
+                ("ALIGN", (0, 0), (0, 0), "CENTER"),
+                ("FONTNAME", (0, 0), (0, 0), bold_font),
+                ("FONTSIZE", (0, 0), (0, 0), 9),
+                ("TEXTCOLOR", (0, 0), (0, 0), accent),
                 ("LINEBELOW", (1, 0), (-1, 0), 0.4, rule),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 3),
