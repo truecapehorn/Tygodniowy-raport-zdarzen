@@ -1125,6 +1125,8 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .calendar-year-view .calendar-week-number { padding: .2rem 0; font-size: .58rem; }
 .calendar-week-view { min-width: 900px; }
 .calendar-week-grid { grid-template-columns: 4.5rem repeat(7, minmax(0, 1fr)); }
+.calendar-day-view { min-width: 520px; }
+.calendar-day-view .calendar-week-grid { grid-template-columns: 4.5rem minmax(0, 1fr); }
 .calendar-weekday,
 .calendar-hour-label {
     border: 1px solid var(--border);

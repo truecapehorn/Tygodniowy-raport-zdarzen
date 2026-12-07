@@ -17,6 +17,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 from flask import (
@@ -97,6 +98,7 @@ RECORD_PDF_EVENT_COLORS = {
     "Przegląd": ("#1769aa", "#e6f1fa"),
     "Modernizacja": ("#6941a5", "#f1eafe"),
     "Interwencja": ("#8a6100", "#fff7d6"),
+    "Własne": ("#9f4165", "#fbeaf1"),
     "Inne": ("#475467", "#eef1f4"),
 }
 
@@ -2184,7 +2186,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         planned_events = get_scheduled_events("planned")
         completed_events = get_scheduled_events("done")
         calendar_view = request.args.get("calendar_view", "month")
-        if calendar_view not in {"month", "year", "week"}:
+        if calendar_view not in {"day", "month", "year", "week"}:
             calendar_view = "month"
 
         current_date = datetime.now()
@@ -2223,68 +2225,98 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         calendar_months = []
         calendar_week = current_iso_week
         calendar_week_value = ""
+        calendar_day_value = ""
         week_start = None
         weekly_days = []
-        if calendar_view == "week":
-            requested_iso_week = request.args.get("iso_week", "")
-            try:
-                iso_year_text, iso_week_text = requested_iso_week.split("-W")
-                calendar_year = int(iso_year_text)
-                calendar_week = int(iso_week_text)
-                week_start = datetime.fromisocalendar(calendar_year, calendar_week, 1).date()
-            except (TypeError, ValueError):
-                calendar_year = current_iso_year
-                calendar_week = current_iso_week
-                week_start = current_date.date() - timedelta(days=current_date.weekday())
-            calendar_week_value = f"{calendar_year:04d}-W{calendar_week:02d}"
-            for day_offset in range(7):
+        if calendar_view in {"day", "week"}:
+            if calendar_view == "day":
                 try:
-                    day = week_start + timedelta(days=day_offset)
-                except OverflowError:
-                    day = None
+                    week_start = date.fromisoformat(request.args.get("day", ""))
+                except ValueError:
+                    week_start = current_date.date()
+                calendar_year = week_start.year
+                calendar_day_value = week_start.isoformat()
+                calendar_heading = (
+                    f"{('Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Niedz')[week_start.weekday()]}, "
+                    f"{week_start.day} {month_names[week_start.month - 1]} {week_start.year}"
+                )
+                days_to_render = (week_start,)
+            else:
+                requested_iso_week = request.args.get("iso_week", "")
+                try:
+                    iso_year_text, iso_week_text = requested_iso_week.split("-W")
+                    calendar_year = int(iso_year_text)
+                    calendar_week = int(iso_week_text)
+                    week_start = datetime.fromisocalendar(calendar_year, calendar_week, 1).date()
+                except (TypeError, ValueError):
+                    calendar_year = current_iso_year
+                    calendar_week = current_iso_week
+                    week_start = current_date.date() - timedelta(days=current_date.weekday())
+                calendar_week_value = f"{calendar_year:04d}-W{calendar_week:02d}"
+                calendar_heading = f"Tydzień {calendar_week}, {calendar_year}"
+                days_to_render = tuple(week_start + timedelta(days=day_offset) for day_offset in range(7))
+
+            for day in days_to_render:
                 hourly_events: list[list[dict[str, Any]]] = [[] for _ in range(24)]
-                if day is not None:
-                    for event in events_by_date.get(day.isoformat(), []):
-                        planned_at = parse_datetime(event["planned_at"])
-                        if planned_at is not None:
-                            hourly_events[planned_at.hour].append({
-                                "event": event,
-                                "time": planned_at.strftime("%H:%M"),
-                            })
+                for event in events_by_date.get(day.isoformat(), []):
+                    planned_at = parse_datetime(event["planned_at"])
+                    if planned_at is not None:
+                        hourly_events[planned_at.hour].append({
+                            "event": event,
+                            "time": planned_at.strftime("%H:%M"),
+                        })
                 weekly_days.append({
                     "date": day,
                     "is_today": day == current_date.date(),
                     "hours": hourly_events,
                 })
-            try:
-                previous_week_start = week_start - timedelta(days=7)
-            except OverflowError:
-                previous_week_start = None
-            try:
-                next_week_start = week_start + timedelta(days=7)
-            except OverflowError:
-                next_week_start = None
-            previous_url = None
-            if previous_week_start is not None:
-                previous_iso_year, previous_iso_week, _ = previous_week_start.isocalendar()
-                previous_url = url_for(
-                    "scheduled_events",
-                    calendar_view="week",
-                    iso_week=f"{previous_iso_year:04d}-W{previous_iso_week:02d}",
+
+            if calendar_view == "day":
+                try:
+                    previous_day = week_start - timedelta(days=1)
+                except OverflowError:
+                    previous_day = None
+                try:
+                    next_day = week_start + timedelta(days=1)
+                except OverflowError:
+                    next_day = None
+                previous_url = (
+                    url_for("scheduled_events", calendar_view="day", day=previous_day.isoformat())
+                    if previous_day else None
                 )
-            next_url = None
-            if next_week_start is not None and next_week_start.year <= 9999:
-                next_iso_year, next_iso_week, _ = next_week_start.isocalendar()
-                next_url = url_for(
-                    "scheduled_events",
-                    calendar_view="week",
-                    iso_week=f"{next_iso_year:04d}-W{next_iso_week:02d}",
+                next_url = (
+                    url_for("scheduled_events", calendar_view="day", day=next_day.isoformat())
+                    if next_day else None
                 )
-            calendar_heading = f"Tydzień {calendar_week}, {calendar_year}"
+            else:
+                try:
+                    previous_week_start = week_start - timedelta(days=7)
+                except OverflowError:
+                    previous_week_start = None
+                try:
+                    next_week_start = week_start + timedelta(days=7)
+                except OverflowError:
+                    next_week_start = None
+                previous_url = None
+                if previous_week_start is not None:
+                    previous_iso_year, previous_iso_week, _ = previous_week_start.isocalendar()
+                    previous_url = url_for(
+                        "scheduled_events",
+                        calendar_view="week",
+                        iso_week=f"{previous_iso_year:04d}-W{previous_iso_week:02d}",
+                    )
+                next_url = None
+                if next_week_start is not None and next_week_start.year <= 9999:
+                    next_iso_year, next_iso_week, _ = next_week_start.isocalendar()
+                    next_url = url_for(
+                        "scheduled_events",
+                        calendar_view="week",
+                        iso_week=f"{next_iso_year:04d}-W{next_iso_week:02d}",
+                    )
 
         month_numbers = range(1, 13) if calendar_view == "year" else (calendar_month,)
         calendar_generator = calendar.Calendar(firstweekday=calendar.MONDAY)
-        if calendar_view != "week":
+        if calendar_view not in {"day", "week"}:
             for month_number in month_numbers:
                 weeks = []
                 for week in calendar_generator.monthdatescalendar(calendar_year, month_number):
@@ -2361,6 +2393,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 if calendar_view == "week"
                 else url_for(
                     "scheduled_events",
+                    calendar_view="day",
+                    day=current_date.date().isoformat(),
+                )
+                if calendar_view == "day"
+                else url_for(
+                    "scheduled_events",
                     calendar_view="month",
                     year=current_date.year,
                     month=current_date.month,
@@ -2369,6 +2407,235 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 else url_for("scheduled_events", calendar_view="year", year=current_date.year)
             ),
             month_names=month_names,
+            calendar_day_value=calendar_day_value,
+            pdf_url=url_for(
+                "scheduled_events_pdf",
+                calendar_view=calendar_view,
+                day=calendar_day_value or None,
+                iso_week=calendar_week_value or None,
+                year=calendar_year if calendar_view in {"month", "year"} else None,
+                month=calendar_month if calendar_view == "month" else None,
+            ),
+        )
+
+    @app.route("/scheduled/pdf")
+    @app.route("/planowanie/pdf")
+    def scheduled_events_pdf():
+        if not app.config.get("TESTING") and not user_has_permission("can_view_records"):
+            flash("Brak uprawnień do eksportu planowania.", "error")
+            return redirect(url_for("index"))
+
+        current_date = datetime.now().date()
+        month_names = (
+            "Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
+            "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień",
+        )
+        calendar_view = request.args.get("calendar_view", "month")
+        if calendar_view not in {"day", "week", "month", "year"}:
+            calendar_view = "month"
+
+        if calendar_view == "day":
+            try:
+                period_start = date.fromisoformat(request.args.get("day", ""))
+            except ValueError:
+                period_start = current_date
+            period_end = period_start
+            period_label = (
+                f"{('Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Niedz')[period_start.weekday()]}, "
+                f"{period_start.day} {month_names[period_start.month - 1]} {period_start.year}"
+            )
+            filename = f"planowanie_dzien_{period_start.isoformat()}.pdf"
+        elif calendar_view == "week":
+            current_iso_year, current_iso_week, _ = current_date.isocalendar()
+            try:
+                iso_year_text, iso_week_text = request.args.get("iso_week", "").split("-W")
+                week_year, week_number = int(iso_year_text), int(iso_week_text)
+                period_start = datetime.fromisocalendar(week_year, week_number, 1).date()
+            except (TypeError, ValueError):
+                week_year, week_number = current_iso_year, current_iso_week
+                period_start = datetime.fromisocalendar(week_year, week_number, 1).date()
+            try:
+                period_end = period_start + timedelta(days=6)
+            except OverflowError:
+                period_end = date.max
+            period_label = (
+                f"Tydzień {week_number} ({period_start:%d.%m}–{period_end:%d.%m.%Y})"
+            )
+            filename = f"planowanie_tydzien_{week_year}-W{week_number:02d}.pdf"
+        else:
+            try:
+                year = int(request.args.get("year", current_date.year))
+            except (TypeError, ValueError):
+                year = current_date.year
+            if not 1 <= year <= 9999:
+                year = current_date.year
+            if calendar_view == "month":
+                try:
+                    month = int(request.args.get("month", current_date.month))
+                except (TypeError, ValueError):
+                    month = current_date.month
+                if not 1 <= month <= 12:
+                    month = current_date.month
+                period_start = date(year, month, 1)
+                period_end = date(year, month, calendar.monthrange(year, month)[1])
+                period_label = f"{month_names[month - 1]} {year}"
+                filename = f"planowanie_miesiac_{year}-{month:02d}.pdf"
+            else:
+                period_start = date(year, 1, 1)
+                period_end = date(year, 12, 31)
+                period_label = str(year)
+                filename = f"planowanie_rok_{year}.pdf"
+
+        events = []
+        for event in get_scheduled_events():
+            planned_at = parse_datetime(event["planned_at"])
+            if planned_at is not None and period_start <= planned_at.date() <= period_end:
+                events.append(event)
+
+        font_name, bold_font = register_record_pdf_fonts()
+        content_width = A4[0] - 32 * mm
+        ink = colors.HexColor("#1f2933")
+        muted = colors.HexColor("#667085")
+        rule = colors.HexColor("#d5dde5")
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            "scheduled-pdf-title", parent=styles["Title"], fontName=bold_font,
+            fontSize=19, leading=23, textColor=ink, alignment=TA_LEFT,
+        )
+        subtitle_style = ParagraphStyle(
+            "scheduled-pdf-subtitle", parent=styles["Normal"], fontName=font_name,
+            fontSize=10, leading=14, textColor=muted,
+        )
+        machine_style = ParagraphStyle(
+            "scheduled-pdf-machine", parent=styles["Normal"], fontName=bold_font,
+            fontSize=11, leading=14, textColor=ink,
+        )
+        detail_style = ParagraphStyle(
+            "scheduled-pdf-detail", parent=styles["Normal"], fontName=font_name,
+            fontSize=8.5, leading=11, textColor=ink,
+        )
+        small_style = ParagraphStyle(
+            "scheduled-pdf-small", parent=styles["Normal"], fontName=font_name,
+            fontSize=7.5, leading=9.5, textColor=muted,
+        )
+        badge_style = ParagraphStyle(
+            "scheduled-pdf-badge", parent=styles["Normal"], fontName=bold_font,
+            fontSize=8, leading=10, textColor=colors.white, alignment=TA_CENTER,
+        )
+
+        def pdf_text(value: Any) -> str:
+            text = str(value if value not in (None, "") else "—")
+            return escape(text).replace("\n", "<br/>")
+
+        story: list[Any] = [
+            Paragraph("PLAN PRAC UTRZYMANIA RUCHU", title_style),
+            Paragraph(f"Okres: <b>{escape(period_label)}</b>", subtitle_style),
+            Spacer(1, 3 * mm),
+        ]
+        summary = Table(
+            [[Paragraph(f"Liczba zadań: <b>{len(events)}</b>", detail_style),
+              Paragraph("Planowanie zdarzeń", detail_style)]],
+            colWidths=[content_width * 0.55, content_width * 0.45],
+        )
+        summary.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f3f6f9")),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.8, rule),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.extend([summary, Spacer(1, 4 * mm)])
+
+        if not events:
+            story.append(Paragraph("Brak zadań w wybranym okresie.", detail_style))
+        for event in events:
+            accent_hex, tint_hex = RECORD_PDF_EVENT_COLORS.get(
+                event["event_type"], RECORD_PDF_EVENT_COLORS["Inne"]
+            )
+            accent = colors.HexColor(accent_hex)
+            tint = colors.HexColor(tint_hex)
+            event_date = parse_datetime(event["planned_at"])
+            planned_label = event_date.strftime("%d.%m.%Y %H:%M") if event_date else "—"
+            status_label = "Wykonano" if event["status"] == "done" else "Zaplanowano"
+            machine_details = [str(event["name"] or "—")]
+            if event["machine_type"] not in (None, "", "-"):
+                machine_details.append(str(event["machine_type"]))
+            if event["serial_number"] not in (None, "", "-"):
+                machine_details.append(f'nr {event["serial_number"]}')
+            header = Table(
+                [[
+                    Paragraph(pdf_text(event["event_type"]).upper(), badge_style),
+                    Paragraph(pdf_text(" · ".join(machine_details)), machine_style),
+                    Paragraph(f"{planned_label}<br/>{status_label}", small_style),
+                ]],
+                colWidths=[29 * mm, content_width - 70 * mm, 41 * mm],
+            )
+            header.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, 0), accent),
+                ("BACKGROUND", (1, 0), (-1, 0), tint),
+                ("BOX", (0, 0), (-1, -1), 0.6, accent),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            completion_form = Table(
+                [[
+                    "",
+                    Paragraph("<b>Wykonano</b>", small_style),
+                    Paragraph("Data: __________________", small_style),
+                    Paragraph("Godzina: ________", small_style),
+                    Paragraph("Osoba odpowiedzialna: __________________", small_style),
+                ]],
+                colWidths=[7 * mm, 24 * mm, 44 * mm, 31 * mm, 72 * mm],
+                rowHeights=[8 * mm],
+            )
+            completion_form.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+                ("BOX", (0, 0), (0, 0), 0.8, accent),
+                ("LINEBELOW", (1, 0), (-1, 0), 0.4, rule),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            story.append(KeepTogether([
+                header,
+                Spacer(1, 1.5 * mm),
+                Paragraph(f"<b>Opis:</b> {pdf_text(event['description'])}", detail_style),
+                Spacer(1, 1.5 * mm),
+                completion_form,
+                Spacer(1, 4 * mm),
+            ]))
+
+        generated_at = datetime.now(ZoneInfo(current_app.config.get("TIMEZONE", "Europe/Warsaw")))
+        footer_parts = [f"Wygenerowano {generated_at:%d-%m-%Y %H:%M}"]
+        if session.get("username"):
+            footer_parts.append(str(session["username"]))
+        footer_parts.append(f"Planowanie: {period_label}")
+        output = io.BytesIO()
+        SimpleDocTemplate(
+            output, pagesize=A4,
+            rightMargin=16 * mm - 6, leftMargin=16 * mm - 6,
+            topMargin=13 * mm - 6, bottomMargin=18 * mm - 6,
+            title=f"Plan prac UR — {period_label}",
+            author="Tygodniowy raport napraw DUR",
+        ).build(
+            story,
+            canvasmaker=make_record_pdf_canvas(font_name, "  ·  ".join(footer_parts)),
+        )
+        output.seek(0)
+        log_user_activity(
+            "export_scheduled_pdf",
+            f"Wyeksportowano planowanie do PDF za okres {period_label}. Liczba zadań: {len(events)}.",
+            target_type="export",
+        )
+        return send_file(
+            output,
+            as_attachment=True,
+            download_name=filename,
+            mimetype="application/pdf",
         )
 
     @app.route("/scheduled/new", methods=["GET", "POST"])

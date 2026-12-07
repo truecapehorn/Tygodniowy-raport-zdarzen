@@ -60,6 +60,7 @@ data-notes="{{ event.notes or '' }}"
     <a href="{{ url_for('scheduled_events_trash') }}" class="btn btn-outline btn-sm">Kosz</a>
     {% endif %}
     {% endif %}
+    <a href="{{ pdf_url }}" class="btn btn-outline btn-sm">Eksportuj widok do PDF</a>
     </div>
 </div>
 <div class="card">
@@ -83,11 +84,15 @@ data-notes="{{ event.notes or '' }}"
             <form method="get" class="calendar-controls" onchange="this.requestSubmit()">
                 <label for="calendar-view">Widok</label>
                 <select id="calendar-view" name="calendar_view">
+                    <option value="day" {% if calendar_view == 'day' %}selected{% endif %}>Dzienny</option>
                     <option value="week" {% if calendar_view == 'week' %}selected{% endif %}>Tygodniowy</option>
                     <option value="month" {% if calendar_view == 'month' %}selected{% endif %}>Miesięczny</option>
                     <option value="year" {% if calendar_view == 'year' %}selected{% endif %}>Roczny</option>
                 </select>
-                {% if calendar_view == 'week' %}
+                {% if calendar_view == 'day' %}
+                <label class="sr-only" for="calendar-day">Dzień</label>
+                <input id="calendar-day" type="date" name="day" value="{{ calendar_day_value }}" required>
+                {% elif calendar_view == 'week' %}
                 <label class="sr-only" for="calendar-iso-week">Tydzień</label>
                 <input id="calendar-iso-week" type="week" name="iso_week" value="{{ calendar_week_value }}" required>
                 {% elif calendar_view == 'month' %}
@@ -117,8 +122,8 @@ data-notes="{{ event.notes or '' }}"
     </div>
 
     <div class="calendar-scroll">
-        {% if calendar_view == 'week' %}
-        <div class="calendar-week-view" data-calendar-view="week">
+        {% if calendar_view in ('day', 'week') %}
+        <div class="calendar-week-view{% if calendar_view == 'day' %} calendar-day-view{% endif %}" data-calendar-view="{{ calendar_view }}">
             <div class="calendar-week-grid calendar-week-header">
                 <div class="calendar-hour-label">Godzina</div>
                 {% for day in weekly_days %}
