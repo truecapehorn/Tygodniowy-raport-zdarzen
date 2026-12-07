@@ -64,6 +64,22 @@
     {% endif %}
 
 {% if user_role == 'admin' %}
+<section class="card" id="labor-rate">
+    <div class="card-title">Stawka robocizny</div>
+    <p class="transfer-description">Stawka jest używana do wyliczania kosztów pracy. Zapisana wartość jest przechowywana w bazie danych i ma pierwszeństwo przed wartością z pliku config.json.</p>
+    <form method="post" action="{{ url_for('admin_save_labor_rate') }}" autocomplete="off">
+        <div class="form-grid3">
+            <div class="field">
+                <label for="labor-rate">Stawka [PLN/h]</label>
+                <input id="labor-rate" name="labor_rate" type="number" min="0" step="0.01" value="{{ labor_rate }}" required>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary btn-sm">Zapisz stawkę</button>
+        </div>
+    </form>
+</section>
+
 <section class="card" id="factory-schedule">
     <div class="card-title">Harmonogram pracy fabryki <small class="u-text-transform-none">Dni i zmiany używane do liczenia „Wykluczenia z prod.” i MTBF</small></div>
     <form method="post" action="{{ url_for('admin_save_factory_schedule') }}" autocomplete="off" id="factory-schedule-form">

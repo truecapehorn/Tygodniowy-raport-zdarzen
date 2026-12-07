@@ -68,7 +68,7 @@ Jeśli plik `config.json` nie istnieje, aplikacja będzie używać wartości dom
 ### LABOR_RATE_PLN_PER_HOUR
 - **Typ:** float/integer
 - **Domyślnie:** `80`
-- **Opis:** Stawka godzinowa pracy (PLN) używana do obliczania kosztów pracy
+- **Opis:** Stawka godzinowa pracy (PLN) używana do obliczania kosztów pracy. Można ją także zmienić w panelu **Ustawienia**; wartość zapisana w bazie danych ma pierwszeństwo przed tym ustawieniem z `config.json`.
 
 ### MAX_UPLOAD_SIZE_MB
 - **Typ:** integer

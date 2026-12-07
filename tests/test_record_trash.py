@@ -155,7 +155,24 @@ class RecordTrashTests(unittest.TestCase):
         self.login(12)  # has delete permission but is not admin
         self.assertEqual(self.client.get("/records/trash").status_code, 302)
         self.client.post(f"/records/trash/{trash_id}/restore")
+        self.client.post("/records/trash/clear")
         self.assertEqual(self.count("SELECT COUNT(*) FROM repair_records WHERE id = ?", record_id), 0)
+        self.assertEqual(self.count("SELECT COUNT(*) FROM record_trash WHERE id = ?", trash_id), 1)
+
+    def test_clear_trash_permanently_removes_items_and_files(self):
+        record_id = self.create_record()
+        self.client.delete(f"/api/record/{record_id}")
+        trash_id = self.count("SELECT id FROM record_trash")
+        self.login(11, role="admin")
+
+        page = self.client.get("/records/trash").get_data(as_text=True)
+        self.assertIn("Wyczyść kosz", page)
+        response = self.client.post("/records/trash/clear", follow_redirects=True)
+
+        self.assertIn("Usunięto elementów: 1", response.get_data(as_text=True))
+        self.assertEqual(self.count("SELECT COUNT(*) FROM record_trash WHERE id = ?", trash_id), 0)
+        self.assertFalse((self.uploads / "_trash" / str(trash_id)).exists())
+        self.assertEqual(self.client.get("/records/trash").status_code, 200)
 
     def test_user_without_delete_permission_cannot_delete(self):
         record_id = self.create_record(with_file=False)

@@ -191,16 +191,20 @@ EVENT_TYPES = [
 SCHEDULED_EVENT_TYPES = [*EVENT_TYPES, "Własne"]
 
 LABOR_RATE_PLN_PER_HOUR = 80
+LABOR_RATE_SETTING_KEY = "labor_rate_pln_per_hour"
 
 
 def get_labor_rate() -> float:
-    """Get labor rate from app config or fallback to default."""
+    """Get labor rate from database settings or app config."""
     try:
-        from flask import current_app
-        return float(current_app.config.get("LABOR_RATE_PLN_PER_HOUR", LABOR_RATE_PLN_PER_HOUR))
+        configured_rate = current_app.config.get("LABOR_RATE_PLN_PER_HOUR", LABOR_RATE_PLN_PER_HOUR)
     except RuntimeError:
         # No app context
         return float(LABOR_RATE_PLN_PER_HOUR)
+    stored_rate = get_db().execute(
+        "SELECT value FROM app_settings WHERE key = ?", (LABOR_RATE_SETTING_KEY,)
+    ).fetchone()
+    return float(stored_rate["value"]) if stored_rate is not None else float(configured_rate)
 
 EXPORT_COLUMNS = [
     "Nr",
@@ -2481,6 +2485,40 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash(str(exc), "error")
         return redirect(url_for("record_trash_page"))
 
+    @app.route("/records/trash/clear", methods=["POST"])
+    @app.route("/rejestr/kosz/wyczysc", methods=["POST"])
+    def record_trash_clear():
+        if not app.config.get("TESTING") and not current_user_is_admin():
+            flash("Czyszczenie kosza rejestru jest dostępne tylko dla administratora.", "error")
+            return redirect(url_for("index"))
+        import shutil
+
+        db = get_db()
+        trash_items = db.execute(
+            "SELECT id FROM record_trash WHERE restored_at IS NULL"
+        ).fetchall()
+        try:
+            for item in trash_items:
+                trash_path = _record_trash_root() / str(item["id"])
+                if trash_path.exists():
+                    shutil.rmtree(trash_path)
+        except OSError as exc:
+            flash(f"Nie udało się wyczyścić plików kosza rejestru: {exc}", "error")
+            return redirect(url_for("record_trash_page"))
+        db.executemany(
+            "DELETE FROM record_trash WHERE id = ? AND restored_at IS NULL",
+            ((int(item["id"]),) for item in trash_items),
+        )
+        db.commit()
+        if trash_items:
+            log_user_activity(
+                "empty_record_trash",
+                f"Trwale usunięto {len(trash_items)} elementów z kosza rejestru.",
+                target_type="record_trash",
+            )
+        flash(f"Kosz rejestru wyczyszczono. Usunięto elementów: {len(trash_items)}.", "success")
+        return redirect(url_for("record_trash_page"))
+
     @app.route("/scheduled/trash")
     @app.route("/planowanie/kosz")
     def scheduled_events_trash():
@@ -2505,6 +2543,51 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash(str(exc), "error")
             return redirect(url_for("scheduled_events_trash"))
         flash("Zdarzenie zostało przywrócone z kosza.", "success")
+        return redirect(url_for("scheduled_events_trash"))
+
+    @app.route("/scheduled/trash/clear", methods=["POST"])
+    @app.route("/planowanie/kosz/wyczysc", methods=["POST"])
+    def scheduled_events_trash_clear():
+        if not app.config.get("TESTING") and not current_user_is_admin():
+            flash("Czyszczenie kosza zdarzeń jest dostępne tylko dla administratora.", "error")
+            return redirect(url_for("scheduled_events"))
+        db = get_db()
+        trash_items = db.execute(
+            """
+            SELECT id FROM scheduled_events
+            WHERE deleted_at IS NOT NULL
+              AND (event_type != 'Własne' OR created_by_user_id = ?)
+            """,
+            (current_user_id() if current_user_id() is not None else -1,),
+        ).fetchall()
+        trash_ids = [int(item["id"]) for item in trash_items]
+        if trash_ids:
+            db.execute(
+                """
+                UPDATE scheduled_events SET recurrence_next_event_id = NULL
+                WHERE recurrence_next_event_id IN (
+                    SELECT id FROM scheduled_events
+                    WHERE deleted_at IS NOT NULL
+                      AND (event_type != 'Własne' OR created_by_user_id = ?)
+                )
+                """,
+                (current_user_id() if current_user_id() is not None else -1,),
+            )
+            db.execute(
+                """
+                DELETE FROM scheduled_events
+                WHERE deleted_at IS NOT NULL
+                  AND (event_type != 'Własne' OR created_by_user_id = ?)
+                """,
+                (current_user_id() if current_user_id() is not None else -1,),
+            )
+            db.commit()
+            log_user_activity(
+                "empty_scheduled_trash",
+                f"Trwale usunięto {len(trash_ids)} zdarzeń z kosza zaplanowanych zdarzeń.",
+                target_type="scheduled_event",
+            )
+        flash(f"Kosz zaplanowanych zdarzeń wyczyszczono. Usunięto zdarzeń: {len(trash_ids)}.", "success")
         return redirect(url_for("scheduled_events_trash"))
 
     @app.route("/scheduled/<int:event_id>/edit", methods=["POST"])
@@ -3085,10 +3168,40 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "import_export.html",
             factory_settings=load_factory_settings(),
             factory_work_days=FACTORY_WORK_DAYS,
+            labor_rate=get_labor_rate(),
             custom_holidays=get_db().execute(
                 "SELECT * FROM custom_holidays ORDER BY holiday_date, id"
             ).fetchall(),
         )
+
+    @app.route("/admin/settings/labor-rate", methods=["POST"])
+    def admin_save_labor_rate():
+        if not app.config.get("TESTING") and not current_user_is_admin():
+            flash("Brak uprawnień administratora.", "error")
+            return redirect(url_for("index"))
+        text = request.form.get("labor_rate", "").strip().replace(",", ".")
+        try:
+            labor_rate = float(text)
+        except ValueError:
+            flash("Podaj prawidłową stawkę robocizny.", "error")
+            return redirect(url_for("data_page", _anchor="labor-rate"))
+        if not math.isfinite(labor_rate) or labor_rate < 0:
+            flash("Stawka robocizny musi być nieujemną, skończoną liczbą.", "error")
+            return redirect(url_for("data_page", _anchor="labor-rate"))
+        db = get_db()
+        db.execute(
+            "INSERT INTO app_settings(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (LABOR_RATE_SETTING_KEY, str(labor_rate)),
+        )
+        db.commit()
+        log_user_activity(
+            "update_labor_rate",
+            f"Zmieniono stawkę robocizny na {labor_rate:g} PLN/h.",
+            target_type="settings",
+        )
+        flash("Stawka robocizny została zapisana.", "success")
+        return redirect(url_for("data_page", _anchor="labor-rate"))
 
     @app.route("/admin/settings/factory", methods=["POST"])
     def admin_save_factory_schedule():

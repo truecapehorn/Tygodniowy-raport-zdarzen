@@ -5,6 +5,11 @@
     Kosz rejestru
     <small>Usunięte rekordy i załączniki można przywrócić</small>
     <a href="{{ url_for('index') }}" class="btn btn-outline btn-sm">← Wróć do rejestru</a>
+    {% if trash_items %}
+    <form method="post" action="{{ url_for('record_trash_clear') }}" class="u-display-inline">
+        <button type="submit" class="btn btn-outline btn-danger btn-sm" onclick="return confirm('Czy na pewno trwale usunąć wszystkie elementy z kosza rejestru? Tej operacji nie można cofnąć.');">Wyczyść kosz</button>
+    </form>
+    {% endif %}
 </div>
 <div class="card">
     {% if trash_items %}

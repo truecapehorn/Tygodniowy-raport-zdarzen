@@ -5,6 +5,11 @@
     Kosz zaplanowanych zdarzeń
     <small>Usunięte zdarzenia można przywrócić</small>
     <a href="{{ url_for('scheduled_events') }}" class="btn btn-outline btn-sm">← Wróć do planowania</a>
+    {% if deleted_events %}
+    <form method="post" action="{{ url_for('scheduled_events_trash_clear') }}" class="u-display-inline">
+        <button type="submit" class="btn btn-outline btn-danger btn-sm" onclick="return confirm('Czy na pewno trwale usunąć wszystkie widoczne zdarzenia z kosza? Tej operacji nie można cofnąć.');">Wyczyść kosz</button>
+    </form>
+    {% endif %}
 </div>
 <div class="card">
     {% if deleted_events %}

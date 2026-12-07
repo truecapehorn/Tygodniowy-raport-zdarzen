@@ -118,6 +118,7 @@ class ScheduledSoftDeleteTests(unittest.TestCase):
         # non-admin deleter is refused
         self.assertEqual(self.client.get("/scheduled/trash").status_code, 302)
         self.client.post(f"/scheduled/{event_id}/restore")
+        self.client.post("/scheduled/trash/clear")
         self.assertIsNotNone(self.row(event_id)["deleted_at"])
 
         self.login(11, role="admin")
@@ -132,6 +133,25 @@ class ScheduledSoftDeleteTests(unittest.TestCase):
                 r["action"] for r in get_db().execute("SELECT action FROM user_activity_log")
             ]
         self.assertIn("restore_scheduled_event", actions)
+
+    def test_clear_trash_removes_visible_deleted_events_only(self):
+        shared_event_id = self.create_event()
+        private_event_id = self.create_event(
+            event_type="Własne", description="Prywatne zdarzenie innego użytkownika"
+        )
+        self.login(12)
+        self.client.post(f"/scheduled/{shared_event_id}/delete")
+        self.client.post(f"/scheduled/{private_event_id}/delete")
+
+        self.login(11, role="admin")
+        page = self.client.get("/scheduled/trash").get_data(as_text=True)
+        self.assertIn("Wyczyść kosz", page)
+        self.assertNotIn("Prywatne zdarzenie innego użytkownika", page)
+        response = self.client.post("/scheduled/trash/clear", follow_redirects=True)
+
+        self.assertIn("Usunięto zdarzeń: 1", response.get_data(as_text=True))
+        self.assertIsNone(self.row(shared_event_id))
+        self.assertIsNotNone(self.row(private_event_id)["deleted_at"])
 
     def test_user_without_delete_permission_cannot_delete(self):
         event_id = self.create_event()

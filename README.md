@@ -53,7 +53,7 @@ Aplikacja obsługuje plik `config.json` do elastycznego konfigurowania:
 - **PORT** - port nasłuchiwania
 - **HOST** - adres IP nasłuchiwania
 - **DEBUG** - tryb debugowania
-- **LABOR_RATE_PLN_PER_HOUR** - stawka godzinowa dla obliczeń
+- **LABOR_RATE_PLN_PER_HOUR** - stawka godzinowa dla obliczeń (można ją również edytować w panelu **Ustawienia**)
 - **MAX_UPLOAD_SIZE_MB** - maksymalny rozmiar pliku
 - **REQUIRE_LOGIN** - czy logowanie jest wymagane
 - **TIMEZONE** - strefa czasowa IANA używana przy wyświetlaniu dat (domyślnie `Europe/Warsaw`)
