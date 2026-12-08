@@ -1042,7 +1042,7 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 }
 .scheduled-page-heading .page-title { margin: 0; }
 .scheduled-page-title { flex-wrap: wrap; align-items: center; }
-.scheduled-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.scheduled-page-main { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
 .scheduled-summary {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

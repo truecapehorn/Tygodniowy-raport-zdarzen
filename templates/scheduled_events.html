@@ -53,19 +53,19 @@ data-notes="{{ event.notes or '' }}"
 {%- endmacro %}
 
 <div class="scheduled-page-heading">
-    <div class="page-title scheduled-page-title">
-        Planowanie zdarzeń
-        <small>Harmonogram przeglądów, interwencji i działań utrzymania ruchu</small>
-    </div>
-    <div class="scheduled-page-actions">
+    <div class="scheduled-page-main">
+        <div class="page-title scheduled-page-title">
+            Planowanie zdarzeń
+            <small>Harmonogram przeglądów, interwencji i działań utrzymania ruchu</small>
+        </div>
         {% if user_role == 'admin' or (current_user and current_user.can_create_records) %}
         <a href="{{ url_for('new_scheduled_event') }}" class="btn btn-primary btn-sm">+ Zaplanuj nowe zdarzenie</a>
         {% if user_role == 'admin' or (current_user and current_user.is_admin) %}
         <a href="{{ url_for('scheduled_events_trash') }}" class="btn btn-outline btn-sm">Kosz</a>
         {% endif %}
         {% endif %}
-        <a href="{{ pdf_url }}" class="btn btn-success btn-sm">Eksportuj widok do PDF</a>
     </div>
+    <a href="{{ pdf_url }}" class="btn btn-success btn-sm">Eksportuj widok do PDF</a>
 </div>
 <div class="card">
     <div class="calendar-toolbar">
