@@ -78,9 +78,9 @@
             <button type="submit" class="btn btn-primary">Filtruj</button>
             {% if filter_active %}
             <a href="{{ url_for('filter_page') }}" class="btn btn-outline btn-sm">Wyczyść</a>
-            {#{% if user_role == 'admin' %}#}
+            {% if user_role == 'admin' or (current_user and current_user.can_create_records) %}
             <a href="{{ url_for('export_data', **filters) }}" class="btn btn-success">Eksportuj wyniki (.xlsx)</a>
-            {#{% endif %}#}
+            {% endif %}
             {% endif %}
         </div>
     </form>
