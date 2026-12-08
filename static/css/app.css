@@ -1036,12 +1036,13 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .scheduled-page-heading {
     display: flex;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: space-between;
     gap: .75rem;
     margin-bottom: .75rem;
 }
 .scheduled-page-heading .page-title { margin: 0; }
 .scheduled-page-title { flex-wrap: wrap; align-items: center; }
+.scheduled-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .scheduled-summary {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
