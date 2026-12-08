@@ -428,6 +428,7 @@ CREATE TABLE IF NOT EXISTS scheduled_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id INTEGER NOT NULL,
     created_by_user_id INTEGER,
+    responsible_person TEXT,
     repair_record_id INTEGER,
     event_type TEXT NOT NULL,
     description TEXT NOT NULL,
@@ -2643,7 +2644,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     Paragraph("<b>Wykonano</b>", small_style),
                     Paragraph(f"Data: {pdf_text(completion_date or '________________')}", small_style),
                     Paragraph(f"Godzina: {pdf_text(completion_time or '________')}", small_style),
-                    Paragraph("Osoba odpowiedzialna: __________________", small_style),
+                    Paragraph(
+                        f"Osoba odpowiedzialna: {pdf_text(event['responsible_person'] or '________________')}",
+                        small_style,
+                    ),
                 ]],
                 colWidths=[7 * mm, 24 * mm, 44 * mm, 31 * mm, 72 * mm],
                 rowHeights=[8 * mm],
@@ -4324,6 +4328,7 @@ def init_db() -> None:
     }
     for column, column_type in (
         ("created_by_user_id", "INTEGER"),
+        ("responsible_person", "TEXT"),
         ("repair_record_id", "INTEGER"),
         ("cause", "TEXT"),
         ("repair_method", "TEXT"),
@@ -4565,9 +4570,9 @@ def complete_scheduled_event(
                 machine_id, repair_record_id, event_type, description, cause,
                 repair_method, replaced_parts, notes, planned_at, repeat_interval,
                 repeat_unit, status, recurrence_next_event_id, created_at, updated_at,
-                created_by_user_id
+                created_by_user_id, responsible_person
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?, ?, ?)
             """,
             (
                 int(event["machine_id"]),
@@ -4585,6 +4590,7 @@ def complete_scheduled_event(
                 updated_at,
                 updated_at,
                 event["created_by_user_id"],
+                event["responsible_person"],
             ),
         )
         db.execute(
@@ -4918,14 +4924,15 @@ def save_scheduled_event(form: dict[str, Any]) -> int:
     cursor = db.execute(
         """
         INSERT INTO scheduled_events(
-            machine_id, created_by_user_id, event_type, description, cause, repair_method, replaced_parts, notes, planned_at,
+            machine_id, created_by_user_id, responsible_person, event_type, description, cause, repair_method, replaced_parts, notes, planned_at,
             repeat_interval, repeat_unit, status, created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             machine_id,
             creator_user_id,
+            str(form.get("responsible_person", "")).strip() or None,
             event_type,
             str(form.get("description", "")).strip(),
             str(form.get("cause", "")).strip() or None,
@@ -4984,10 +4991,11 @@ def update_scheduled_event(event_id: int, form: dict[str, Any]) -> None:
         machine_id = get_or_create_machine(machine_name, machine_type, serial_number)
         db = get_db()
         db.execute(
-            "UPDATE scheduled_events SET machine_id = ?, created_by_user_id = ?, event_type = ?, description = ?, cause = ?, repair_method = ?, replaced_parts = ?, notes = ?, planned_at = ?, repeat_interval = ?, repeat_unit = ?, updated_at = ? WHERE id = ?",
+            "UPDATE scheduled_events SET machine_id = ?, created_by_user_id = ?, responsible_person = ?, event_type = ?, description = ?, cause = ?, repair_method = ?, replaced_parts = ?, notes = ?, planned_at = ?, repeat_interval = ?, repeat_unit = ?, updated_at = ? WHERE id = ?",
             (
                 machine_id,
                 created_by_user_id,
+                str(form.get("responsible_person", "")).strip() or None,
                 event_type,
                 str(form.get("description", "")).strip(),
                 str(form.get("cause", "")).strip() or None,
@@ -5004,9 +5012,10 @@ def update_scheduled_event(event_id: int, form: dict[str, Any]) -> None:
     else:
         db = get_db()
         db.execute(
-            "UPDATE scheduled_events SET created_by_user_id = ?, event_type = ?, description = ?, cause = ?, repair_method = ?, replaced_parts = ?, notes = ?, planned_at = ?, repeat_interval = ?, repeat_unit = ?, updated_at = ? WHERE id = ?",
+            "UPDATE scheduled_events SET created_by_user_id = ?, responsible_person = ?, event_type = ?, description = ?, cause = ?, repair_method = ?, replaced_parts = ?, notes = ?, planned_at = ?, repeat_interval = ?, repeat_unit = ?, updated_at = ? WHERE id = ?",
             (
                 created_by_user_id,
+                str(form.get("responsible_person", "")).strip() or None,
                 event_type,
                 str(form.get("description", "")).strip(),
                 str(form.get("cause", "")).strip() or None,

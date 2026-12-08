@@ -6,4 +6,4 @@
 - [x] Umożliwienie eksportu aktualnego widoku Planowania do pliku PDF (kolorystyka jak w exporcie zdarzen.). W celu wyśnienia jaki jest front robót w dziale UR, oraz do uzupełnienia formularzy w cmms. Potrzebny widok dzienny , tygodniowy, miesieczny . W tym PDF dodać  formularz gdzie by się zaznaczało, wykonanie zadania , data, godzina, osoba odpowiedzialna.
 A może cos wymyslisz sposób aby mozna było wyświetlać ten panel Planowania na TV w pomieszczeniu działu UR?.
 - [x] Dodanie do panelu Ustawień możliwości edycji parametru "LABOR_RATE_PLN_PER_HOUR", który teraz trzeba definiować w pliku config.json.
-- [ ] Dodac do formularza Planowania nieobowiązkowe pole "Osoba odpowiedzialna". Wartosc tego pola była by widoczna w eksporcie widoku planowania do PDF
+- [x] Dodac do formularza Planowania nieobowiązkowe pole "Osoba odpowiedzialna". Wartosc tego pola była by widoczna w eksporcie widoku planowania do PDF

@@ -53,6 +53,7 @@ class ScheduledPdfTests(unittest.TestCase):
                 "event_type": "Przegląd",
                 "planned_at": planned_at,
                 "description": description,
+                "responsible_person": "Jan Kowalski",
                 "repeat_interval": "0",
                 "repeat_unit": "none",
             },
@@ -64,6 +65,13 @@ class ScheduledPdfTests(unittest.TestCase):
     def test_pdf_exports_only_events_from_selected_month(self):
         self.create_event("2030-05-14T10:00", "Przegląd majowy")
         self.create_event("2030-06-02T11:00", "Przegląd czerwcowy")
+
+        with self.app.app_context():
+            responsible_person = get_db().execute(
+                "SELECT responsible_person FROM scheduled_events WHERE description = ?",
+                ("Przegląd majowy",),
+            ).fetchone()["responsible_person"]
+        self.assertEqual(responsible_person, "Jan Kowalski")
 
         response = self.client.get(
             "/scheduled/pdf?calendar_view=month&year=2030&month=5"

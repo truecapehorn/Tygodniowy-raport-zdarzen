@@ -45,6 +45,7 @@ data-date-display="{{ event.planned_at|datetime }}"
 data-repeat-interval="{{ event.repeat_interval }}"
 data-repeat-unit="{{ event.repeat_unit }}"
 data-repeat-display="{{ recurrence_label(event.repeat_interval, event.repeat_unit) }}"
+data-responsible-person="{{ event.responsible_person or '' }}"
 data-description="{{ event.description }}"
 data-cause="{{ event.cause or '' }}"
 data-repair-method="{{ event.repair_method or '' }}"
@@ -441,6 +442,10 @@ data-notes="{{ event.notes or '' }}"
                     </select>
                 </div>
                 <div class="field" id="edit-repeat-interval-field" hidden><label for="edit-repeat-interval">Interwał powtarzania</label><input type="number" min="0" id="edit-repeat-interval" name="repeat_interval"></div>
+                <div class="field">
+                    <label for="edit-responsible-person">Osoba odpowiedzialna</label>
+                    <input type="text" id="edit-responsible-person" name="responsible_person" autocomplete="name">
+                </div>
                 <div class="field scheduled-edit-description">
                     <label for="edit-description">Opis zdarzenia</label>
                     <textarea id="edit-description" name="description" required></textarea>
@@ -563,6 +568,7 @@ function openScheduledModal(row) {
     const repeatInterval = row.dataset.repeatInterval || '0';
     const repeatUnit = row.dataset.repeatUnit || 'none';
     const repeatDisplay = row.dataset.repeatDisplay || 'Brak';
+    const responsiblePerson = row.dataset.responsiblePerson || '';
     const description = row.dataset.description || '';
     const cause = row.dataset.cause || '';
     const repairMethod = row.dataset.repairMethod || '';
@@ -578,6 +584,7 @@ function openScheduledModal(row) {
         <div class="detail-item"><div class="dl">Dodał użytkownik</div><div class="dv">${escapeScheduledHtml(createdBy)}</div></div>
         <div class="detail-item"><div class="dl">Planowana data</div><div class="dv">${escapeScheduledHtml(dateDisplay)}</div></div>
         <div class="detail-item"><div class="dl">Powtarzanie</div><div class="dv">${escapeScheduledHtml(repeatDisplay)}</div></div>
+        <div class="detail-item"><div class="dl">Osoba odpowiedzialna</div><div class="dv">${escapeScheduledHtml(responsiblePerson) || '—'}</div></div>
         <div class="detail-item full"><div class="dl">Opis</div><div class="dv">${escapeScheduledHtml(description)}</div></div>
         <div class="detail-item full"><div class="dl">Przyczyna</div><div class="dv">${escapeScheduledHtml(cause)}</div></div>
         <div class="detail-item full"><div class="dl">Sposób naprawy / wykonania</div><div class="dv">${escapeScheduledHtml(repairMethod)}</div></div>
@@ -607,6 +614,7 @@ function openScheduledModal(row) {
     document.getElementById('edit-repeat-interval').value = repeatInterval;
     document.getElementById('edit-repeat-unit').value = repeatUnit;
     updateEditRepeatIntervalVisibility();
+    document.getElementById('edit-responsible-person').value = responsiblePerson;
     document.getElementById('edit-description').value = description;
     document.getElementById('edit-cause').value = cause;
     document.getElementById('edit-repair-method').value = repairMethod;
