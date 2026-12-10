@@ -844,6 +844,27 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn("String(calendarCurrentRecord?.event_type || '').trim().toLowerCase() !== 'awaria'", calendar_html)
         self.assertIn("window.location.href = `/planowanie/nowe?source_record_id=${encodeURIComponent(calendarCurrentRecord.id)}`", calendar_html)
 
+    def test_filter_record_modal_offers_scheduled_event_for_non_failure(self):
+        self.client.post(
+            "/",
+            data={
+                "occurrence_at": "2026-03-02T09:30",
+                "machine_name": "Prasa filter plan",
+                "machine_type": "Hydrauliczna",
+                "serial_number": "FILTER-PLAN-001",
+                "event_type": "Przegląd",
+                "description": "Smarowanie prowadnic",
+            },
+        )
+
+        filter_html = self.client.get(
+            "/filter?description_terms=Smarowanie"
+        ).get_data(as_text=True)
+
+        self.assertIn('id="modal-btn-scheduled"', filter_html)
+        self.assertIn("String(r.event_type || '').trim().toLowerCase() !== 'awaria'", filter_html)
+        self.assertIn("window.location.href = `/planowanie/nowe?source_record_id=${encodeURIComponent(currentRecord.id)}`", filter_html)
+
     def test_new_record_returns_to_calendar_day_when_created_from_day_view(self):
         with self.client.session_transaction() as session:
             session["logged_in"] = True

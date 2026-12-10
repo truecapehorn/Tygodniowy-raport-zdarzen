@@ -149,6 +149,7 @@
                 <button id="modal-btn-delete" class="btn btn-outline btn-danger btn-sm" onclick="deleteRecord()">&#128465; Usu&#324;</button>
                 <button id="modal-btn-edit"   class="btn btn-outline btn-primary btn-sm" onclick="switchToEdit()">&#9998; Edytuj</button>
                 {% if can_create_records %}<button id="modal-btn-copy" class="btn btn-outline btn-primary btn-sm" onclick="switchToCopy()">&#10697; Kopiuj</button>{% endif %}
+                {% if can_create_records %}<button id="modal-btn-scheduled" class="btn btn-outline btn-primary btn-sm" onclick="createScheduledEvent()" style="display:none">＋ Utwórz planowane</button>{% endif %}
                 <button id="modal-btn-pdf"    class="btn btn-outline btn-success btn-sm" onclick="exportRecordPdf()"><svg class="icon-pdf" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.75h6l4 4v8.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 1.75v4h4M5.5 9h5M5.5 11.5h5"/></svg> PDF</button>
                 <button class="btn btn-outline btn-primary btn-sm u-display-none" id="modal-btn-save" onclick="saveEdit()">&#10004; Zapisz</button>
                 <button class="btn btn-outline btn-sm u-display-none" id="modal-btn-cancel" onclick="switchToView()">Anuluj</button>
@@ -390,6 +391,8 @@ async function openRecord(id) {
     document.getElementById('modal-btn-delete').style.display = (USER_ROLE === 'admin' || CAN_DELETE) ? '' : 'none';
     document.getElementById('modal-btn-save').style.display   = 'none';
     document.getElementById('modal-btn-cancel').style.display = 'none';
+    const scheduledButton = document.getElementById('modal-btn-scheduled');
+    if (scheduledButton) scheduledButton.style.display = 'none';
     document.getElementById('record-modal').classList.add('open');
     const r = await fetch(`/api/record/${id}`).then(res => res.json());
     currentRecord = r;
@@ -398,6 +401,13 @@ async function openRecord(id) {
     document.getElementById('modal-view').innerHTML = buildView(r);
     const copyButton = document.getElementById('modal-btn-copy');
     if (copyButton) copyButton.style.display = CAN_CREATE ? '' : 'none';
+    if (scheduledButton) {
+        scheduledButton.style.display = CAN_CREATE && String(r.event_type || '').trim().toLowerCase() !== 'awaria' ? '' : 'none';
+    }
+}
+function createScheduledEvent() {
+    if (!currentRecord || !CAN_CREATE || String(currentRecord.event_type || '').trim().toLowerCase() === 'awaria') return;
+    window.location.href = `/planowanie/nowe?source_record_id=${encodeURIComponent(currentRecord.id)}`;
 }
 function exportRecordPdf() {
     if (currentRecord && currentRecord.id) window.location.href = `/record/${currentRecord.id}/pdf`;
@@ -417,6 +427,8 @@ function switchToEdit() {
     document.getElementById('modal-btn-pdf').style.display = 'none';
     const copyButton = document.getElementById('modal-btn-copy');
     if (copyButton) copyButton.style.display = 'none';
+    const scheduledButton = document.getElementById('modal-btn-scheduled');
+    if (scheduledButton) scheduledButton.style.display = 'none';
     document.getElementById('modal-btn-save').style.display   = '';
     document.getElementById('modal-btn-save').classList.remove('u-display-none');
     document.getElementById('modal-btn-cancel').style.display = '';
@@ -433,7 +445,7 @@ function switchToCopy() {
     document.getElementById('modal-view').style.display = 'none';
     document.getElementById('modal-edit').style.display = '';
     document.getElementById('modal-edit').classList.remove('u-display-none');
-    ['modal-btn-edit', 'modal-btn-delete', 'modal-btn-pdf', 'modal-btn-copy'].forEach(id => {
+    ['modal-btn-edit', 'modal-btn-delete', 'modal-btn-pdf', 'modal-btn-copy', 'modal-btn-scheduled'].forEach(id => {
         const button = document.getElementById(id);
         if (button) button.style.display = 'none';
     });
@@ -456,6 +468,10 @@ function switchToView() {
     document.getElementById('modal-btn-delete').style.display = (USER_ROLE === 'admin' || CAN_DELETE) ? '' : 'none';
     const copyButton = document.getElementById('modal-btn-copy');
     if (copyButton) copyButton.style.display = CAN_CREATE ? '' : 'none';
+    const scheduledButton = document.getElementById('modal-btn-scheduled');
+    if (scheduledButton) {
+        scheduledButton.style.display = CAN_CREATE && String(currentRecord.event_type || '').trim().toLowerCase() !== 'awaria' ? '' : 'none';
+    }
     document.getElementById('modal-btn-pdf').style.display = '';
     document.getElementById('modal-btn-save').style.display   = 'none';
     document.getElementById('modal-btn-save').classList.add('u-display-none');
