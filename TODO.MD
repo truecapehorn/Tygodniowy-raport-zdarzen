@@ -7,4 +7,4 @@
 A może cos wymyslisz sposób aby mozna było wyświetlać ten panel Planowania na TV w pomieszczeniu działu UR?.
 - [x] Dodanie do panelu Ustawień możliwości edycji parametru "LABOR_RATE_PLN_PER_HOUR", który teraz trzeba definiować w pliku config.json.
 - [x] Dodac do formularza Planowania nieobowiązkowe pole "Osoba odpowiedzialna". Wartosc tego pola była by widoczna w eksporcie widoku planowania do PDF
-- [ ] W modalu podglądu zdarzenia oprócz przycisku Kopiuj, dodac jeszcze przycisk Utwórz planowane. Spowodował by przejscie  "planowanie/nowe do" i  stworzenie nowego zdarzenia planowanego z skopiowanym opisem zdarzenia już odbytego. Chyba ze zdarzenie odbyte, było awarią to wtedy przycisk byłby nie widoczny. 
+- [ ] W modalu podglądu zdarzenia oprócz przycisku Kopiuj, dodac jeszcze przycisk Utwórz planowane. Spowodował by przejscie  "planowanie/nowe" i  stworzenie nowego zdarzenia planowanego z skopiowanym opisem zdarzenia już odbytego. Chyba ze zdarzenie odbyte, było awarią to wtedy przycisk byłby nie widoczny. 
