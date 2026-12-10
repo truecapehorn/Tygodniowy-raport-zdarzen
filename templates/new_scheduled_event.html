@@ -10,7 +10,7 @@
         <div class="scheduled-form-grid">
             <div class="field">
                 <label for="scheduled-machine-name">Maszyna *</label>
-                <input id="scheduled-machine-name" name="machine_name" list="scheduled-machine-list" autocomplete="off" placeholder="Nazwa maszyny" required>
+                <input id="scheduled-machine-name" name="machine_name" list="scheduled-machine-list" value="{{ scheduled_defaults.machine_name }}" autocomplete="off" placeholder="Nazwa maszyny" required>
                 <datalist id="scheduled-machine-list">
                     {% for machine in machine_names %}
                     <option value="{{ machine }}"></option>
@@ -19,12 +19,12 @@
             </div>
             <div class="field">
                 <label for="scheduled-machine-type">Typ *</label>
-                <input id="scheduled-machine-type" name="machine_type" list="scheduled-machine-type-list" autocomplete="off" placeholder="Typ maszyny" required>
+                <input id="scheduled-machine-type" name="machine_type" list="scheduled-machine-type-list" value="{{ scheduled_defaults.machine_type }}" autocomplete="off" placeholder="Typ maszyny" required>
                 <datalist id="scheduled-machine-type-list"></datalist>
             </div>
             <div class="field">
                 <label for="scheduled-serial-number">Numer *</label>
-                <input id="scheduled-serial-number" name="serial_number" list="scheduled-serial-number-list" autocomplete="off" placeholder="Nr seryjny / fabryczny" required>
+                <input id="scheduled-serial-number" name="serial_number" list="scheduled-serial-number-list" value="{{ scheduled_defaults.serial_number }}" autocomplete="off" placeholder="Nr seryjny / fabryczny" required>
                 <datalist id="scheduled-serial-number-list"></datalist>
             </div>
             <div class="field">
@@ -32,7 +32,7 @@
                 <select id="event_type" name="event_type" required>
                     {% for kind in event_types %}
                     {% if kind != "Awaria" %}
-                    <option value="{{ kind }}">{{ kind }}</option>
+                    <option value="{{ kind }}"{% if scheduled_defaults.event_type == kind %} selected{% endif %}>{{ kind }}</option>
                     {% endif %}
                     {% endfor %}
                 </select>
@@ -66,7 +66,7 @@
             </div>
             <div class="field scheduled-third-row-start">
                 <label for="description">Opis zdarzenia *</label>
-                <textarea id="description" name="description" placeholder="Opisz planowany przegląd lub interwencję." required></textarea>
+                <textarea id="description" name="description" placeholder="Opisz planowany przegląd lub interwencję." required>{{ scheduled_defaults.description }}</textarea>
             </div>
             <div class="field">
                 <label for="cause">Przyczyna</label>

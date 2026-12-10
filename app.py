@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from flask import (
     Flask,
     Response,
+    abort,
     current_app,
     flash,
     g,
@@ -2709,6 +2710,31 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash("Brak uprawnień do planowania zdarzeń.", "error")
             return redirect(url_for("index"))
         requested_planned_at = parse_datetime(request.args.get("planned_at"))
+        scheduled_defaults = {
+            "machine_name": "",
+            "machine_type": "",
+            "serial_number": "",
+            "event_type": "",
+            "description": "",
+        }
+        raw_source_record_id = request.args.get("source_record_id")
+        source_record_id = request.args.get("source_record_id", type=int)
+        if raw_source_record_id is not None:
+            if source_record_id is None:
+                abort(404)
+            source_record = get_db().execute(
+                """
+                SELECT r.event_type, r.description, m.name AS machine_name,
+                       m.machine_type, m.serial_number
+                FROM repair_records r
+                JOIN machines m ON m.id = r.machine_id
+                WHERE r.id = ?
+                """,
+                (source_record_id,),
+            ).fetchone()
+            if source_record is None:
+                abort(404)
+            scheduled_defaults.update(dict(source_record))
         if request.method == "POST":
             try:
                 save_scheduled_event(request.form)
@@ -2720,6 +2746,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "new_scheduled_event.html",
             machine_names=list_machine_names(),
             event_types=SCHEDULED_EVENT_TYPES,
+            scheduled_defaults=scheduled_defaults,
             planned_at_value=format_datetime(
                 requested_planned_at.isoformat(sep=" ", timespec="minutes")
                 if requested_planned_at else None

@@ -492,6 +492,76 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertEqual(lookup["types"], ["Hydrauliczna"])
         self.assertEqual(lookup["serial_numbers"], ["H-101"])
 
+    def test_scheduled_event_form_prefills_data_from_completed_record(self):
+        self.client.post(
+            "/",
+            data={
+                "occurrence_at": "2026-08-30T08:00",
+                "machine_name": "Prasa planowana",
+                "machine_type": "Hydrauliczna",
+                "serial_number": "H-202",
+                "event_type": "Przegląd",
+                "description": "Kontrola i smarowanie prowadnic",
+            },
+        )
+        with self.app.app_context():
+            record_id = get_db().execute(
+                """
+                SELECT r.id
+                FROM repair_records r
+                JOIN machines m ON m.id = r.machine_id
+                WHERE m.serial_number = ?
+                """,
+                ("H-202",),
+            ).fetchone()["id"]
+
+        response = self.client.get(f"/planowanie/nowe?source_record_id={record_id}")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('id="scheduled-machine-name" name="machine_name" list="scheduled-machine-list" value="Prasa planowana"', html)
+        self.assertIn('id="scheduled-machine-type" name="machine_type" list="scheduled-machine-type-list" value="Hydrauliczna"', html)
+        self.assertIn('id="scheduled-serial-number" name="serial_number" list="scheduled-serial-number-list" value="H-202"', html)
+        self.assertIn('<option value="Przegląd" selected>', html)
+        self.assertIn('<textarea id="description" name="description" placeholder="Opisz planowany przegląd lub interwencję." required>Kontrola i smarowanie prowadnic</textarea>', html)
+
+        home_page = self.client.get("/?period=all").get_data(as_text=True)
+        self.assertIn('id="modal-btn-scheduled"', home_page)
+        self.assertIn("String(r.event_type || '').trim().toLowerCase() !== 'awaria'", home_page)
+
+        created_plan = self.client.post(
+            "/planowanie/nowe",
+            data={
+                "machine_name": "Prasa planowana",
+                "machine_type": "Hydrauliczna",
+                "serial_number": "H-202",
+                "event_type": "Przegląd",
+                "planned_at": "01-01-2030 08:00",
+                "description": "Kontrola i smarowanie prowadnic",
+            },
+        )
+        self.assertEqual(created_plan.status_code, 302)
+        with self.app.app_context():
+            saved_plan = get_db().execute(
+                """
+                SELECT se.description, se.event_type, m.name, m.machine_type, m.serial_number
+                FROM scheduled_events se
+                JOIN machines m ON m.id = se.machine_id
+                WHERE se.description = ?
+                """,
+                ("Kontrola i smarowanie prowadnic",),
+            ).fetchone()
+        self.assertIsNotNone(saved_plan)
+        self.assertEqual(saved_plan["event_type"], "Przegląd")
+        self.assertEqual(saved_plan["name"], "Prasa planowana")
+        self.assertEqual(saved_plan["machine_type"], "Hydrauliczna")
+        self.assertEqual(saved_plan["serial_number"], "H-202")
+
+        missing_record = self.client.get("/planowanie/nowe?source_record_id=999999")
+        self.assertEqual(missing_record.status_code, 404)
+        invalid_record = self.client.get("/planowanie/nowe?source_record_id=invalid")
+        self.assertEqual(invalid_record.status_code, 404)
+
     def test_scheduled_event_calendar_month_and_year_views(self):
         with self.client.session_transaction() as session:
             session["logged_in"] = True
