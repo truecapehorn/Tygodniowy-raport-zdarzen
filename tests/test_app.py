@@ -502,6 +502,11 @@ class RepairReportAppTests(unittest.TestCase):
                 "serial_number": "H-202",
                 "event_type": "Przegląd",
                 "description": "Kontrola i smarowanie prowadnic",
+                "cause": "Zalecenie po przeglądzie",
+                "repair_method": "Wykonać czyszczenie i smarowanie",
+                "replaced_parts": "Uszczelka prowadnicy",
+                "participants": "Jan Kowalski",
+                "notes": "Zaplanować podczas postoju",
             },
         )
         with self.app.app_context():
@@ -524,6 +529,11 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertIn('id="scheduled-serial-number" name="serial_number" list="scheduled-serial-number-list" value="H-202"', html)
         self.assertIn('<option value="Przegląd" selected>', html)
         self.assertIn('<textarea id="description" name="description" placeholder="Opisz planowany przegląd lub interwencję." required>Kontrola i smarowanie prowadnic</textarea>', html)
+        self.assertIn('id="responsible_person" name="responsible_person" type="text" value="Jan Kowalski"', html)
+        self.assertIn('<textarea id="cause" name="cause" placeholder="Przyczyna lub powód zaplanowania zdarzenia">Zalecenie po przeglądzie</textarea>', html)
+        self.assertIn('<textarea id="repair_method" name="repair_method" placeholder="Planowany sposób wykonania prac">Wykonać czyszczenie i smarowanie</textarea>', html)
+        self.assertIn('<textarea id="replaced_parts" name="replaced_parts" placeholder="Wymieniane lub potrzebne części">Uszczelka prowadnicy</textarea>', html)
+        self.assertIn('<textarea id="notes" name="notes" placeholder="Dodatkowe informacje">Zaplanować podczas postoju</textarea>', html)
 
         home_page = self.client.get("/?period=all").get_data(as_text=True)
         self.assertIn('id="modal-btn-scheduled"', home_page)
@@ -538,13 +548,20 @@ class RepairReportAppTests(unittest.TestCase):
                 "event_type": "Przegląd",
                 "planned_at": "01-01-2030 08:00",
                 "description": "Kontrola i smarowanie prowadnic",
+                "cause": "Zalecenie po przeglądzie",
+                "repair_method": "Wykonać czyszczenie i smarowanie",
+                "replaced_parts": "Uszczelka prowadnicy",
+                "responsible_person": "Jan Kowalski",
+                "notes": "Zaplanować podczas postoju",
             },
         )
         self.assertEqual(created_plan.status_code, 302)
         with self.app.app_context():
             saved_plan = get_db().execute(
                 """
-                SELECT se.description, se.event_type, m.name, m.machine_type, m.serial_number
+                SELECT se.description, se.event_type, se.cause, se.repair_method,
+                       se.replaced_parts, se.responsible_person, se.notes,
+                       m.name, m.machine_type, m.serial_number
                 FROM scheduled_events se
                 JOIN machines m ON m.id = se.machine_id
                 WHERE se.description = ?
@@ -556,6 +573,11 @@ class RepairReportAppTests(unittest.TestCase):
         self.assertEqual(saved_plan["name"], "Prasa planowana")
         self.assertEqual(saved_plan["machine_type"], "Hydrauliczna")
         self.assertEqual(saved_plan["serial_number"], "H-202")
+        self.assertEqual(saved_plan["cause"], "Zalecenie po przeglądzie")
+        self.assertEqual(saved_plan["repair_method"], "Wykonać czyszczenie i smarowanie")
+        self.assertEqual(saved_plan["replaced_parts"], "Uszczelka prowadnicy")
+        self.assertEqual(saved_plan["responsible_person"], "Jan Kowalski")
+        self.assertEqual(saved_plan["notes"], "Zaplanować podczas postoju")
 
         missing_record = self.client.get("/planowanie/nowe?source_record_id=999999")
         self.assertEqual(missing_record.status_code, 404)

@@ -62,7 +62,7 @@
             </div>
             <div class="field">
                 <label for="responsible_person">Osoba odpowiedzialna</label>
-                <input id="responsible_person" name="responsible_person" type="text" autocomplete="name" placeholder="Imię i nazwisko">
+                <input id="responsible_person" name="responsible_person" type="text" value="{{ scheduled_defaults.responsible_person }}" autocomplete="name" placeholder="Imię i nazwisko">
             </div>
             <div class="field scheduled-third-row-start">
                 <label for="description">Opis zdarzenia *</label>
@@ -70,19 +70,19 @@
             </div>
             <div class="field">
                 <label for="cause">Przyczyna</label>
-                <textarea id="cause" name="cause" placeholder="Przyczyna lub powód zaplanowania zdarzenia"></textarea>
+                <textarea id="cause" name="cause" placeholder="Przyczyna lub powód zaplanowania zdarzenia">{{ scheduled_defaults.cause }}</textarea>
             </div>
             <div class="field">
                 <label for="repair_method">Sposób naprawy / wykonania</label>
-                <textarea id="repair_method" name="repair_method" placeholder="Planowany sposób wykonania prac"></textarea>
+                <textarea id="repair_method" name="repair_method" placeholder="Planowany sposób wykonania prac">{{ scheduled_defaults.repair_method }}</textarea>
             </div>
             <div class="field">
                 <label for="replaced_parts">Części do wymiany</label>
-                <textarea id="replaced_parts" name="replaced_parts" placeholder="Wymieniane lub potrzebne części"></textarea>
+                <textarea id="replaced_parts" name="replaced_parts" placeholder="Wymieniane lub potrzebne części">{{ scheduled_defaults.replaced_parts }}</textarea>
             </div>
             <div class="field scheduled-notes-field">
                 <label for="notes">Uwagi</label>
-                <textarea id="notes" name="notes" placeholder="Dodatkowe informacje"></textarea>
+                <textarea id="notes" name="notes" placeholder="Dodatkowe informacje">{{ scheduled_defaults.notes }}</textarea>
             </div>
         </div>
         <div id="scheduled-machine-lookup-error" class="text-muted" role="status" aria-live="polite"></div>

@@ -2716,6 +2716,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "serial_number": "",
             "event_type": "",
             "description": "",
+            "cause": "",
+            "repair_method": "",
+            "replaced_parts": "",
+            "notes": "",
+            "responsible_person": "",
         }
         raw_source_record_id = request.args.get("source_record_id")
         source_record_id = request.args.get("source_record_id", type=int)
@@ -2724,8 +2729,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 abort(404)
             source_record = get_db().execute(
                 """
-                SELECT r.event_type, r.description, m.name AS machine_name,
-                       m.machine_type, m.serial_number
+                SELECT r.event_type, r.description, r.cause, r.repair_method,
+                       r.replaced_parts, r.notes,
+                       r.participants AS responsible_person,
+                       m.name AS machine_name, m.machine_type, m.serial_number
                 FROM repair_records r
                 JOIN machines m ON m.id = r.machine_id
                 WHERE r.id = ?
@@ -2734,7 +2741,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ).fetchone()
             if source_record is None:
                 abort(404)
-            scheduled_defaults.update(dict(source_record))
+            scheduled_defaults.update({
+                key: source_record[key] or ""
+                for key in scheduled_defaults
+            })
         if request.method == "POST":
             try:
                 save_scheduled_event(request.form)
