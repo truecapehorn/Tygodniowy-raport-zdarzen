@@ -190,6 +190,9 @@
                 {% if can_edit_records %}
                 <button class="btn btn-outline btn-primary btn-sm u-display-none" type="button" id="calendar-record-edit">&#9998; Edytuj</button>
                 {% endif %}
+                {% if can_create_records %}
+                <button class="btn btn-outline btn-primary btn-sm u-display-none" type="button" id="calendar-record-scheduled" onclick="createCalendarScheduledEvent()">＋ Utwórz planowane</button>
+                {% endif %}
                 <button class="btn btn-outline btn-success btn-sm u-display-none" type="button" id="calendar-record-pdf"><svg class="icon-pdf" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.75h6l4 4v8.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 1.75v4h4M5.5 9h5M5.5 11.5h5"/></svg> PDF</button>
                 {% if can_edit_records %}
                 <button class="btn btn-outline btn-primary btn-sm u-display-none" type="button" id="calendar-record-save">&#10004; Zapisz</button>
@@ -213,6 +216,7 @@ const calendarRecordModal = document.getElementById('calendar-record-modal');
 const calendarRecordTitle = document.getElementById('calendar-record-title');
 const calendarRecordContent = document.getElementById('calendar-record-content');
 const CALENDAR_EVENT_TYPES = {{ event_types | tojson }};
+const CALENDAR_CAN_CREATE = {{ can_create_records | tojson }};
 const CALENDAR_CAN_EDIT = {{ can_edit_records | tojson }};
 const CALENDAR_CAN_DELETE = {{ can_delete_records | tojson }};
 let calendarCurrentRecord = null;
@@ -229,12 +233,17 @@ function setCalendarActionVisibility(mode) {
     const elements = {
         edit: document.getElementById('calendar-record-edit'),
         delete: document.getElementById('calendar-record-delete'),
+        scheduled: document.getElementById('calendar-record-scheduled'),
         pdf: document.getElementById('calendar-record-pdf'),
         save: document.getElementById('calendar-record-save'),
         cancel: document.getElementById('calendar-record-cancel'),
     };
     if (elements.edit) elements.edit.classList.toggle('u-display-none', !(viewMode && CALENDAR_CAN_EDIT));
     if (elements.delete) elements.delete.classList.toggle('u-display-none', !(viewMode && CALENDAR_CAN_DELETE));
+    if (elements.scheduled) {
+        const isEligibleRecord = String(calendarCurrentRecord?.event_type || '').trim().toLowerCase() !== 'awaria';
+        elements.scheduled.classList.toggle('u-display-none', !(viewMode && CALENDAR_CAN_CREATE && isEligibleRecord));
+    }
     if (elements.pdf) elements.pdf.classList.toggle('u-display-none', !viewMode);
     if (elements.save) elements.save.classList.toggle('u-display-none', !editMode);
     if (elements.cancel) elements.cancel.classList.toggle('u-display-none', !editMode);
@@ -510,6 +519,10 @@ async function deleteCalendarRecord() {
 }
 function exportCalendarRecordPdf() {
     if (calendarCurrentRecord) window.open(`/record/${calendarCurrentRecord.id}/pdf`, '_blank', 'noopener');
+}
+function createCalendarScheduledEvent() {
+    if (!calendarCurrentRecord || !CALENDAR_CAN_CREATE || String(calendarCurrentRecord.event_type || '').trim().toLowerCase() === 'awaria') return;
+    window.location.href = `/planowanie/nowe?source_record_id=${encodeURIComponent(calendarCurrentRecord.id)}`;
 }
 function closeCalendarRecord() {
     calendarRecordModal.classList.remove('open');

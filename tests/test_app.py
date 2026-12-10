@@ -822,6 +822,28 @@ class RepairReportAppTests(unittest.TestCase):
         ).get_data(as_text=True)
         self.assertIn('name="occurrence_at" value="02-03-2026 09:30"', new_record_html)
 
+    def test_calendar_record_modal_offers_scheduled_event_for_non_failure(self):
+        self.client.post(
+            "/",
+            data={
+                "occurrence_at": "2026-03-02T09:30",
+                "machine_name": "Prasa calendar plan",
+                "machine_type": "Hydrauliczna",
+                "serial_number": "CAL-PLAN-001",
+                "event_type": "Przegląd",
+                "description": "Smarowanie prowadnic",
+            },
+        )
+
+        calendar_html = self.client.get(
+            "/records-calendar?calendar_view=day&calendar_date=2026-03-02"
+        ).get_data(as_text=True)
+
+        self.assertIn('id="calendar-record-scheduled"', calendar_html)
+        self.assertIn("const CALENDAR_CAN_CREATE = true;", calendar_html)
+        self.assertIn("String(calendarCurrentRecord?.event_type || '').trim().toLowerCase() !== 'awaria'", calendar_html)
+        self.assertIn("window.location.href = `/planowanie/nowe?source_record_id=${encodeURIComponent(calendarCurrentRecord.id)}`", calendar_html)
+
     def test_new_record_returns_to_calendar_day_when_created_from_day_view(self):
         with self.client.session_transaction() as session:
             session["logged_in"] = True
