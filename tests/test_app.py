@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import sqlite3
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 from reportlab.lib.pagesizes import A4
@@ -30,6 +32,28 @@ def get_static_css(client):
         return response.get_data(as_text=True)
     finally:
         response.close()
+
+
+class AppConfigTests(unittest.TestCase):
+    def test_create_app_uses_host_and_port_from_config_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "config.json"
+            config_path.write_text(
+                json.dumps({"HOST": "127.0.0.1", "PORT": 5010}),
+                encoding="utf-8",
+            )
+
+            with patch("app.CONFIG_FILE", config_path):
+                app = create_app(
+                    {
+                        "TESTING": True,
+                        "DATABASE": str(Path(temp_dir) / "test.sqlite3"),
+                        "UPLOAD_DIR": str(Path(temp_dir) / "uploads"),
+                    }
+                )
+
+            self.assertEqual(app.config["HOST"], "127.0.0.1")
+            self.assertEqual(app.config["PORT"], 5010)
 
 
 class RepairReportAppTests(unittest.TestCase):

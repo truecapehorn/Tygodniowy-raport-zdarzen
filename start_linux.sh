@@ -47,13 +47,16 @@ pip install -r requirements.txt -q
 mkdir -p instance/uploads
 
 # ── Uruchomienie serwera ────────────────────────────────────────────
+PORT=$(python -c "from app import _load_config; print(_load_config()['PORT'])")
+URL="http://localhost:${PORT}"
+
 echo ""
 echo " Serwer uruchomiony:"
-echo "   http://localhost:5001"
+echo "   ${URL}"
 
 # Otwórz przeglądarkę jeśli dostępna (działa na Ubuntu Desktop)
 if [ -n "${DISPLAY:-}" ] && command -v xdg-open &>/dev/null; then
-    (sleep 2 && xdg-open http://localhost:5001) &
+    (sleep 2 && xdg-open "${URL}") &
 fi
 
 export FLASK_DEBUG=0

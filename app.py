@@ -1393,6 +1393,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         SECRET_KEY=auth_data.get("secret_key", "dev"),
         DATABASE=str(db_path),
         UPLOAD_DIR=str(upload_dir),
+        HOST=config["HOST"],
+        PORT=config["PORT"],
         MAX_CONTENT_LENGTH=config["MAX_UPLOAD_SIZE_MB"] * 1024 * 1024,
     )
     
@@ -6014,8 +6016,9 @@ def save_imported_attachment(record_id: int, content: bytes, original_name: str,
 if __name__ == "__main__":
     import os
 
-    create_app().run(
-        host="0.0.0.0",
-        port=5001,
+    app = create_app()
+    app.run(
+        host=app.config["HOST"],
+        port=app.config["PORT"],
         debug=os.environ.get("FLASK_DEBUG", "0") == "1",
     )
