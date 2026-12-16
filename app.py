@@ -50,7 +50,7 @@ from reportlab.platypus import (
     HRFlowable,
     KeepTogether,
     CondPageBreak,
-    KeepTogether,
+    PageBreak,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
