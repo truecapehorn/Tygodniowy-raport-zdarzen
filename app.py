@@ -41,7 +41,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
@@ -49,7 +49,8 @@ from reportlab.platypus import Image as PdfImage
 from reportlab.platypus import (
     HRFlowable,
     KeepTogether,
-    PageBreak,
+    CondPageBreak,
+    KeepTogether,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -3099,66 +3100,83 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         data = request.get_json(silent=True) or {}
         font_name, bold_font = register_record_pdf_fonts()
         output = io.BytesIO()
-        width = landscape(A4)[0] - 24 * mm
+        width = A4[0] - 24 * mm
         document = SimpleDocTemplate(
-            output, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
+            output, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm,
             topMargin=12 * mm, bottomMargin=14 * mm, title="Statystyki DUR",
         )
+        navy = colors.HexColor("#14365C")
+        line_color = colors.HexColor("#98A2B3")
         normal = ParagraphStyle("stats", fontName=font_name, fontSize=8, leading=10)
         bold = ParagraphStyle("stats-bold", parent=normal, fontName=bold_font)
-        heading = ParagraphStyle("stats-heading", parent=bold, fontSize=11, leading=14, spaceBefore=6, spaceAfter=4)
-        title = ParagraphStyle("stats-title", parent=bold, fontSize=16, leading=20)
+        white = ParagraphStyle("stats-white", parent=bold, textColor=colors.white)
+        value_style = ParagraphStyle("stats-value", parent=bold, fontSize=15, leading=18)
+        heading = ParagraphStyle("stats-heading", parent=bold, fontSize=11, leading=14, textColor=navy)
+        title = ParagraphStyle("stats-title", parent=heading, fontSize=17, leading=21)
+        # Ciemne kolory nagłówków: biały napis pozostaje czytelny także w odcieniach szarości.
+        accents = ["#9B1C1C", "#9A4A00", "#14365C", "#155E4B", "#5B2A86", "#7A3E00", "#8A1C4A", "#1F5E20"]
+        # Słowo o zmianie: kolor wspiera znaczenie, a strzałka działa też bez koloru.
+        tones = {"good": "#146C2E", "bad": "#B42318"}
 
         def text(value: Any, style: ParagraphStyle = normal) -> Paragraph:
             return Paragraph(escape(str(value)), style)
 
-        def grid(rows: list, widths: list, **kwargs: Any) -> Table:
-            table = Table(rows, colWidths=widths, **kwargs)
-            table.setStyle(TableStyle([
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D0D5DD")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]))
-            return table
-
         try:
             story = [text("Statystyki utrzymania ruchu", title)]
             story += [text(line) for line in data.get("info", [])]
-            story.append(Spacer(1, 4 * mm))
-            cards = [
-                [text(card[0]), text(card[1], heading)] + [text(line) for line in card[2:]]
-                for card in data["kpis"]
-            ]
+            story.append(Spacer(1, 3 * mm))
+
+            tone_list = data.get("tones", [])
+            cards = []
+            for index, card in enumerate(data["kpis"]):
+                tone = tones.get(tone_list[index] if index < len(tone_list) else "")
+                delta = ParagraphStyle("stats-delta", parent=bold, textColor=colors.HexColor(tone or "#344054"))
+                inner = Table(
+                    [[text(card[0], white)], [text(card[1], value_style)], [text(card[2], delta)],
+                     [text(" ".join(card[3:]))]],
+                    colWidths=[width / 4 - 2 * mm], rowHeights=[9 * mm, 8 * mm, 8 * mm, 5 * mm],
+                )
+                accent = colors.HexColor(accents[index % len(accents)])
+                inner.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), accent),
+                    ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F2F4F7")),
+                    ("BOX", (0, 0), (-1, -1), 1.2, accent),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ]))
+                cards.append(inner)
             rows = [cards[i:i + 4] for i in range(0, len(cards), 4)]
             rows[-1] += [""] * (4 - len(rows[-1]))
-            story.append(grid(rows, [width / 4] * 4))
+            story.append(Table(rows, colWidths=[width / 4] * 4, style=[
+                ("LEFTPADDING", (0, 0), (-1, -1), 1 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1 * mm),
+            ]))
+            story.append(Spacer(1, 3 * mm))
 
-            charts = []
             for chart in data["charts"]:
                 raw = base64.b64decode(chart["image"].split(",", 1)[1])
                 image_width, image_height = ImageReader(io.BytesIO(raw)).getSize()
-                scale = min((width / 2 - 6 * mm) / image_width, 68 * mm / image_height)
-                charts.append([
+                scale = min(width / image_width, 78 * mm / image_height)
+                story.append(KeepTogether([
                     text(chart["title"], heading),
                     PdfImage(io.BytesIO(raw), width=image_width * scale, height=image_height * scale),
-                ])
-            if charts:
-                story.append(PageBreak())
-                pairs = [charts[i:i + 2] for i in range(0, len(charts), 2)]
-                pairs[-1] += [""] * (2 - len(pairs[-1]))
-                for index, pair in enumerate(pairs):
-                    if index and index % 2 == 0:
-                        story.append(PageBreak())
-                    story.append(Table([pair], colWidths=[width / 2] * 2, style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
+                    Spacer(1, 3 * mm),
+                ]))
 
             header, *body = data["table"]
-            table_rows = [[text(cell, bold) for cell in header]] + [[text(cell) for cell in row] for row in body]
-            story += [PageBreak(), text("Maszyny w wybranym okresie", heading)]
-            story.append(grid(table_rows, [width * share for share in (0.34, 0.08, 0.11, 0.09, 0.11, 0.12, 0.15)], repeatRows=1))
+            table_rows = [[text(cell, white) for cell in header]] + [[text(cell) for cell in row] for row in body]
+            table = Table(table_rows, repeatRows=1,
+                          colWidths=[width * share for share in (0.32, 0.09, 0.12, 0.09, 0.11, 0.12, 0.15)])
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), navy),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#E8EEF5")]),
+                ("GRID", (0, 0), (-1, -1), 0.4, line_color),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story += [CondPageBreak(50 * mm), text("Maszyny w wybranym okresie", heading), Spacer(1, 2 * mm), table]
             story.append(text(data.get("note", "")))
 
             def footer(canvas: Canvas, doc: SimpleDocTemplate) -> None:
                 canvas.setFont(font_name, 7)
-                canvas.drawRightString(landscape(A4)[0] - 12 * mm, 7 * mm, f"Strona {doc.page}")
+                canvas.drawRightString(A4[0] - 12 * mm, 7 * mm, f"Strona {doc.page}")
 
             document.build(story, onFirstPage=footer, onLaterPages=footer)
         except (KeyError, IndexError, TypeError, ValueError, OSError):

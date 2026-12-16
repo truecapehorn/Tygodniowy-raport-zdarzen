@@ -481,21 +481,85 @@
     const exportButton = document.getElementById('stats-export-pdf');
     const texts = (nodes) => [...nodes].map((node) => node.textContent.trim().replace(/\s+/g, ' '));
 
-    // Wykresy rysujemy na chwilę w jasnym motywie i bez animacji, żeby były czytelne na białej kartce.
+    // Kolory różnią się jasnością, a wzory i linie przerywane pozwalają czytać wydruk czarno-biały.
+    const PRINT_FILLS = [['#14365c', 'solid'], ['#f2b134', 'diagonal'], ['#c0392b', 'dots'], ['#7fc97f', 'lines'], ['#c9ced6', 'cross']];
+    const PRINT_LINES = [['#14365c', [], 'circle'], ['#c77700', [9, 5], 'rectRot']];
+    const PRINT_SCALE = 3; // ok. 300 dpi na szerokości kartki A4
+
+    const printPattern = ([color, kind]) => {
+        if (kind === 'solid') return color;
+        const tile = document.createElement('canvas');
+        const size = 8 * PRINT_SCALE;
+        tile.width = size;
+        tile.height = size;
+        const ctx = tile.getContext('2d');
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, size, size);
+        ctx.strokeStyle = ctx.fillStyle = '#222';
+        ctx.lineWidth = PRINT_SCALE;
+        ctx.beginPath();
+        if (kind === 'diagonal' || kind === 'cross') { ctx.moveTo(0, size); ctx.lineTo(size, 0); }
+        if (kind === 'cross') { ctx.moveTo(0, 0); ctx.lineTo(size, size); }
+        if (kind === 'lines') { ctx.moveTo(0, size / 2); ctx.lineTo(size, size / 2); }
+        ctx.stroke();
+        if (kind === 'dots') { ctx.beginPath(); ctx.arc(size / 2, size / 2, 1.6 * PRINT_SCALE, 0, 2 * Math.PI); ctx.fill(); }
+        const pattern = ctx.createPattern(tile, 'repeat');
+        pattern.setTransform(new DOMMatrix().scale(1 / PRINT_SCALE));
+        return pattern;
+    };
+
+    const styleForPrint = (chart) => {
+        let bars = 0;
+        let lines = 0;
+        chart.data.datasets.forEach((dataset) => {
+            if ((dataset.type || chart.config.type) === 'line') {
+                const [color, dash, point] = PRINT_LINES[lines++ % PRINT_LINES.length];
+                Object.assign(dataset, {
+                    borderColor: color, backgroundColor: color, borderDash: dash, pointStyle: point,
+                    borderWidth: 3, pointRadius: 4,
+                });
+            } else {
+                // Pojedyncza seria słupków obok linii ma jasne wypełnienie, żeby linia była widoczna.
+                const single = chart.data.datasets.filter((item) => (item.type || chart.config.type) === 'bar').length === 1;
+                dataset.backgroundColor = single ? '#f0a8a0' : printPattern(PRINT_FILLS[bars++ % PRINT_FILLS.length]);
+                dataset.borderColor = '#222';
+                dataset.borderWidth = 0.8;
+            }
+        });
+        chart.update('none');
+    };
+
+    // Wykresy rysujemy na chwilę w jasnym motywie, w stałym rozmiarze i wysokiej rozdzielczości.
     const captureCharts = () => {
         const root = document.documentElement;
         const theme = root.getAttribute('data-theme');
-        const animation = Chart.defaults.animation;
+        const saved = { ...{ animation: Chart.defaults.animation, ratio: Chart.defaults.devicePixelRatio, size: Chart.defaults.font.size } };
+        const boxes = [...document.querySelectorAll('.stats-chart')];
+        const styles = boxes.map((box) => box.getAttribute('style'));
+        boxes.forEach((box) => { box.style.width = '760px'; box.style.height = '320px'; });
         root.setAttribute('data-theme', 'light');
-        Chart.defaults.animation = false;
+        Object.assign(Chart.defaults, { animation: false, devicePixelRatio: PRINT_SCALE });
+        Chart.defaults.font.size = 13;
         render(lastPayload);
-        const images = charts.map((chart) => ({
-            title: chart.canvas.closest('.stats-card').querySelector('.card-title').textContent.trim(),
-            image: chart.canvas.toDataURL('image/png'),
-        }));
-        Chart.defaults.animation = animation;
+        const images = charts.map((chart) => {
+            chart.options.scales && Object.values(chart.options.scales).forEach((scale) => {
+                scale.ticks = { ...scale.ticks, color: '#111' };
+            });
+            styleForPrint(chart);
+            return {
+                title: chart.canvas.closest('.stats-card').querySelector('.card-title').textContent.trim(),
+                image: chart.canvas.toDataURL('image/png'),
+            };
+        });
+        boxes.forEach((box, index) => {
+            if (styles[index] === null) box.removeAttribute('style');
+            else box.setAttribute('style', styles[index]);
+        });
+        Object.assign(Chart.defaults, { animation: saved.animation, devicePixelRatio: saved.ratio });
+        Chart.defaults.font.size = saved.size;
         if (theme === null) root.removeAttribute('data-theme');
         else root.setAttribute('data-theme', theme);
+        render(lastPayload);
         return images;
     };
 
@@ -504,7 +568,8 @@
         showAllMachines = true; // do PDF trafiają wszystkie maszyny, w bieżącym sortowaniu
         const images = captureCharts();
         const header = texts(document.querySelectorAll('#stats-machines-head th'));
-        const rows = [...document.querySelectorAll('#stats-machines tbody tr')].map((tr) => texts(tr.children));
+        const rows = [...document.querySelectorAll('#stats-machines tbody tr')].map((tr) => texts(tr.children)
+            .map((value, index) => (tr.children[index].classList.contains('is-low-sample') ? `${value} *` : value)));
         showAllMachines = wasShowingAll;
         renderMachineTable(lastPayload);
 
@@ -519,10 +584,11 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 info,
+                tones: [...kpiBox.querySelectorAll('.stats-kpi-delta')].map((node) => (node.className.match(/is-(good|bad)/) || [])[1] || ''),
                 kpis: [...kpiBox.querySelectorAll('.stats-kpi')].map((card) => texts(card.children)),
                 charts: images,
                 table: [header, ...rows],
-                note: document.getElementById('stats-mtbf-note').textContent,
+                note: document.getElementById('stats-mtbf-note').textContent.replace('Kursywą', 'Gwiazdką (*)'),
             }),
         })
             .then((response) => {
