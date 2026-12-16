@@ -471,6 +471,19 @@ class StatsRouteTests(unittest.TestCase):
             session["role"] = "user"
         self.assertEqual(self.client.post("/api/stats/pdf", json=data).status_code, 403)
 
+    def test_stats_pdf_rejects_malformed_payload_without_traceback(self):
+        malformed_payloads = (
+            {},
+            {"kpis": [], "charts": [], "table": []},
+            {"kpis": "invalid", "charts": [], "table": [["Maszyna"]]},
+            {"kpis": [], "charts": [{"title": "X", "image": "not-a-data-url"}], "table": [["Maszyna"]]},
+        )
+        for payload in malformed_payloads:
+            with self.subTest(payload=payload):
+                response = self.client.post("/api/stats/pdf", json=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json, {"error": "Nieprawidłowe dane do raportu."})
+
     def test_stats_api_returns_aggregates(self):
         self.add_record("Prasa 1", "Awaria", "2026-08-30T08:00", "2026-08-30T10:30")
         self.add_record("Prasa 1", "Awaria", "2026-09-02T08:00", "2026-09-02T09:00")

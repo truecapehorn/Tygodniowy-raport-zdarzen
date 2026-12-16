@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import calendar
 import io
 import json
@@ -51,6 +52,7 @@ from reportlab.platypus import (
     KeepTogether,
     CondPageBreak,
     PageBreak,
+    LayoutError,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -3098,6 +3100,32 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if session.get("role") != "admin":
             return jsonify({"error": "Brak uprawnień administratora."}), 403
         data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        required = ("kpis", "charts", "table")
+        if any(key not in data for key in required):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not isinstance(data["kpis"], list) or not isinstance(data["charts"], list):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not isinstance(data["table"], list) or not data["table"]:
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not all(isinstance(row, list) for row in data["table"]):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        column_count = len(data["table"][0])
+        if column_count == 0 or any(len(row) != column_count for row in data["table"]):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not all(isinstance(card, list) and len(card) >= 3 for card in data["kpis"]):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not all(
+            isinstance(chart, dict)
+            and isinstance(chart.get("title"), str)
+            and isinstance(chart.get("image"), str)
+            and chart["image"].startswith("data:image/")
+            for chart in data["charts"]
+        ):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        if not isinstance(data.get("info", []), list) or not isinstance(data.get("tones", []), list):
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
         font_name, bold_font = register_record_pdf_fonts()
         output = io.BytesIO()
         width = A4[0] - 24 * mm
@@ -3144,15 +3172,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ]))
                 cards.append(inner)
-            rows = [cards[i:i + 4] for i in range(0, len(cards), 4)]
-            rows[-1] += [""] * (4 - len(rows[-1]))
-            story.append(Table(rows, colWidths=[width / 4] * 4, style=[
-                ("LEFTPADDING", (0, 0), (-1, -1), 1 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1 * mm),
-            ]))
-            story.append(Spacer(1, 3 * mm))
+            if cards:
+                rows = [cards[i:i + 4] for i in range(0, len(cards), 4)]
+                rows[-1] += [""] * (4 - len(rows[-1]))
+                story.append(Table(rows, colWidths=[width / 4] * 4, style=[
+                    ("LEFTPADDING", (0, 0), (-1, -1), 1 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1 * mm),
+                ]))
+                story.append(Spacer(1, 3 * mm))
 
             for chart in data["charts"]:
-                raw = base64.b64decode(chart["image"].split(",", 1)[1])
+                if "," not in chart["image"]:
+                    raise ValueError("Nieprawidłowy format obrazu wykresu.")
+                raw = base64.b64decode(chart["image"].split(",", 1)[1], validate=True)
                 image_width, image_height = ImageReader(io.BytesIO(raw)).getSize()
                 scale = min(width / image_width, 78 * mm / image_height)
                 story.append(KeepTogether([
@@ -3163,8 +3194,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
             header, *body = data["table"]
             table_rows = [[text(cell, white) for cell in header]] + [[text(cell) for cell in row] for row in body]
+            table_shares = {
+                7: (0.32, 0.09, 0.12, 0.09, 0.11, 0.12, 0.15),
+            }.get(column_count)
+            if table_shares is None:
+                table_shares = tuple([1 / column_count] * column_count)
             table = Table(table_rows, repeatRows=1,
-                          colWidths=[width * share for share in (0.32, 0.09, 0.12, 0.09, 0.11, 0.12, 0.15)])
+                          colWidths=[width * share for share in table_shares])
             table.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), navy),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#E8EEF5")]),
@@ -3179,7 +3215,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 canvas.drawRightString(A4[0] - 12 * mm, 7 * mm, f"Strona {doc.page}")
 
             document.build(story, onFirstPage=footer, onLaterPages=footer)
-        except (KeyError, IndexError, TypeError, ValueError, OSError):
+        except (KeyError, IndexError, TypeError, ValueError, OSError, binascii.Error, LayoutError):
             app.logger.exception("Nie udało się wygenerować PDF ze statystykami")
             return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
         output.seek(0)
