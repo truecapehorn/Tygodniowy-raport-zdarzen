@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import calendar
 import io
 import json
@@ -40,9 +41,10 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image as PdfImage
 from reportlab.platypus import (
     HRFlowable,
@@ -3088,6 +3090,83 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         timezone_name = app.config.get("TIMEZONE", "Europe/Warsaw")
         now = datetime.now(ZoneInfo(timezone_name)).replace(tzinfo=None)
         return jsonify(compute_stats(records, scheduled, now=now, **stats_request_options()))
+
+    @app.route("/api/stats/pdf", methods=["POST"])
+    def stats_pdf():
+        """PDF ze statystykami: teksty i obrazy wykresów przysyła strona, więc układ i sortowanie są takie jak na ekranie."""
+        if session.get("role") != "admin":
+            return jsonify({"error": "Brak uprawnień administratora."}), 403
+        data = request.get_json(silent=True) or {}
+        font_name, bold_font = register_record_pdf_fonts()
+        output = io.BytesIO()
+        width = landscape(A4)[0] - 24 * mm
+        document = SimpleDocTemplate(
+            output, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
+            topMargin=12 * mm, bottomMargin=14 * mm, title="Statystyki DUR",
+        )
+        normal = ParagraphStyle("stats", fontName=font_name, fontSize=8, leading=10)
+        bold = ParagraphStyle("stats-bold", parent=normal, fontName=bold_font)
+        heading = ParagraphStyle("stats-heading", parent=bold, fontSize=11, leading=14, spaceBefore=6, spaceAfter=4)
+        title = ParagraphStyle("stats-title", parent=bold, fontSize=16, leading=20)
+
+        def text(value: Any, style: ParagraphStyle = normal) -> Paragraph:
+            return Paragraph(escape(str(value)), style)
+
+        def grid(rows: list, widths: list, **kwargs: Any) -> Table:
+            table = Table(rows, colWidths=widths, **kwargs)
+            table.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D0D5DD")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            return table
+
+        try:
+            story = [text("Statystyki utrzymania ruchu", title)]
+            story += [text(line) for line in data.get("info", [])]
+            story.append(Spacer(1, 4 * mm))
+            cards = [
+                [text(card[0]), text(card[1], heading)] + [text(line) for line in card[2:]]
+                for card in data["kpis"]
+            ]
+            rows = [cards[i:i + 4] for i in range(0, len(cards), 4)]
+            rows[-1] += [""] * (4 - len(rows[-1]))
+            story.append(grid(rows, [width / 4] * 4))
+
+            charts = []
+            for chart in data["charts"]:
+                raw = base64.b64decode(chart["image"].split(",", 1)[1])
+                image_width, image_height = ImageReader(io.BytesIO(raw)).getSize()
+                scale = min((width / 2 - 6 * mm) / image_width, 68 * mm / image_height)
+                charts.append([
+                    text(chart["title"], heading),
+                    PdfImage(io.BytesIO(raw), width=image_width * scale, height=image_height * scale),
+                ])
+            if charts:
+                story.append(PageBreak())
+                pairs = [charts[i:i + 2] for i in range(0, len(charts), 2)]
+                pairs[-1] += [""] * (2 - len(pairs[-1]))
+                for index, pair in enumerate(pairs):
+                    if index and index % 2 == 0:
+                        story.append(PageBreak())
+                    story.append(Table([pair], colWidths=[width / 2] * 2, style=[("VALIGN", (0, 0), (-1, -1), "TOP")]))
+
+            header, *body = data["table"]
+            table_rows = [[text(cell, bold) for cell in header]] + [[text(cell) for cell in row] for row in body]
+            story += [PageBreak(), text("Maszyny w wybranym okresie", heading)]
+            story.append(grid(table_rows, [width * share for share in (0.34, 0.08, 0.11, 0.09, 0.11, 0.12, 0.15)], repeatRows=1))
+            story.append(text(data.get("note", "")))
+
+            def footer(canvas: Canvas, doc: SimpleDocTemplate) -> None:
+                canvas.setFont(font_name, 7)
+                canvas.drawRightString(landscape(A4)[0] - 12 * mm, 7 * mm, f"Strona {doc.page}")
+
+            document.build(story, onFirstPage=footer, onLaterPages=footer)
+        except (KeyError, IndexError, TypeError, ValueError, OSError):
+            app.logger.exception("Nie udało się wygenerować PDF ze statystykami")
+            return jsonify({"error": "Nieprawidłowe dane do raportu."}), 400
+        output.seek(0)
+        return send_file(output, mimetype="application/pdf", as_attachment=True,
+                         download_name=f"statystyki-{date.today():%Y-%m-%d}.pdf")
 
     @app.route("/records-calendar")
     def records_calendar():

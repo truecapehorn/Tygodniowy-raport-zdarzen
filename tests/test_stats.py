@@ -452,6 +452,25 @@ class StatsRouteTests(unittest.TestCase):
 
         self.assertIn('<option value="12w" selected>', page)
 
+    def test_stats_pdf_is_generated_for_admin_only(self):
+        pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        data = {
+            "info": ["Okres: <test> & ąę"],
+            "kpis": [["Awarie", "2", "▲ +1%"]] * 8,
+            "charts": [{"title": "Koszty", "image": pixel}] * 6,
+            "table": [["Maszyna", "A", "B", "C", "D", "E", "F"]] + [["Prasa"] * 7] * 60,
+            "note": "",
+        }
+
+        response = self.client.post("/api/stats/pdf", json=data)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data.startswith(b"%PDF"))
+        self.assertEqual(self.client.post("/api/stats/pdf", json={}).status_code, 400)
+        with self.client.session_transaction() as session:
+            session["role"] = "user"
+        self.assertEqual(self.client.post("/api/stats/pdf", json=data).status_code, 403)
+
     def test_stats_api_returns_aggregates(self):
         self.add_record("Prasa 1", "Awaria", "2026-08-30T08:00", "2026-08-30T10:30")
         self.add_record("Prasa 1", "Awaria", "2026-09-02T08:00", "2026-09-02T09:00")

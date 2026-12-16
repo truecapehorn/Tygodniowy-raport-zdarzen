@@ -476,6 +476,71 @@
             total > items.length ? `Pokazano ${items.length} najstarszych z ${total} zaległych zdarzeń.` : '';
     };
 
+    // ----------------------------------------------------------------- PDF
+
+    const exportButton = document.getElementById('stats-export-pdf');
+    const texts = (nodes) => [...nodes].map((node) => node.textContent.trim().replace(/\s+/g, ' '));
+
+    // Wykresy rysujemy na chwilę w jasnym motywie i bez animacji, żeby były czytelne na białej kartce.
+    const captureCharts = () => {
+        const root = document.documentElement;
+        const theme = root.getAttribute('data-theme');
+        const animation = Chart.defaults.animation;
+        root.setAttribute('data-theme', 'light');
+        Chart.defaults.animation = false;
+        render(lastPayload);
+        const images = charts.map((chart) => ({
+            title: chart.canvas.closest('.stats-card').querySelector('.card-title').textContent.trim(),
+            image: chart.canvas.toDataURL('image/png'),
+        }));
+        Chart.defaults.animation = animation;
+        if (theme === null) root.removeAttribute('data-theme');
+        else root.setAttribute('data-theme', theme);
+        return images;
+    };
+
+    const exportPdf = () => {
+        const wasShowingAll = showAllMachines;
+        showAllMachines = true; // do PDF trafiają wszystkie maszyny, w bieżącym sortowaniu
+        const images = captureCharts();
+        const header = texts(document.querySelectorAll('#stats-machines-head th'));
+        const rows = [...document.querySelectorAll('#stats-machines tbody tr')].map((tr) => texts(tr.children));
+        showAllMachines = wasShowingAll;
+        renderMachineTable(lastPayload);
+
+        const machine = form.elements['machine_id'].selectedOptions[0];
+        const info = texts([document.getElementById('stats-period'), machine]);
+        const excluded = document.getElementById('stats-excluded');
+        if (excluded) info.push(texts([excluded])[0].replace('Zmień w panelu maszyn', ''));
+
+        exportButton.disabled = true;
+        fetch(`${exportButton.dataset.pdfUrl}${window.location.search}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                info,
+                kpis: [...kpiBox.querySelectorAll('.stats-kpi')].map((card) => texts(card.children)),
+                charts: images,
+                table: [header, ...rows],
+                note: document.getElementById('stats-mtbf-note').textContent,
+            }),
+        })
+            .then((response) => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.blob();
+            })
+            .then((blob) => {
+                const link = create('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `statystyki-${lastPayload.meta.to.slice(0, 10)}.pdf`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            })
+            .catch(() => window.alert('Nie udało się utworzyć PDF. Spróbuj ponownie.'))
+            .finally(() => { exportButton.disabled = false; });
+    };
+    exportButton.addEventListener('click', exportPdf);
+
     // ----------------------------------------------------------------- orchestration
 
     const syncForm = (meta) => {
@@ -500,6 +565,7 @@
         const empty = payload.meta.record_count === 0;
         content.hidden = empty;
         emptyBox.hidden = !empty;
+        exportButton.disabled = empty;
         if (empty) return;
 
         Chart.defaults.color = cssColor('--muted');

@@ -6,7 +6,10 @@
      data-filter-url="{{ url_for('filter_page') }}"
      data-planning-url="{{ url_for('scheduled_events') }}">
 
-    <div class="page-title">Statystyki <small>Wskaźniki utrzymania ruchu: awarie, przestoje, koszty i realizacja planu</small></div>
+    <div class="stats-header">
+        <div class="page-title">Statystyki <small>Wskaźniki utrzymania ruchu: awarie, przestoje, koszty i realizacja planu</small></div>
+        <button type="button" class="btn btn-success btn-sm" id="stats-export-pdf" data-pdf-url="{{ url_for('stats_pdf') }}" disabled>Eksportuj do PDF</button>
+    </div>
 
     <form class="card stats-filters" id="stats-filters" method="get" action="{{ url_for('stats_page') }}">
         <div class="stats-filter">

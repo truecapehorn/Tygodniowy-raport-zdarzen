@@ -1448,3 +1448,5 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
     color: var(--holiday-fg);
     font-weight: 700;
 }
+
+.stats-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
