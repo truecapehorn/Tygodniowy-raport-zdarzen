@@ -281,6 +281,83 @@
         });
     };
 
+    const renderMachineCosts = (payload) => {
+        const items = payload.machine_costs;
+        addChart('chart-machine-costs', {
+            type: 'bar',
+            data: {
+                labels: items.map((item) => shorten(item.label, 28)),
+                datasets: COST_SERIES.map(([key, label, color]) => ({
+                    label, data: items.map((item) => item.cost[key]), backgroundColor: cssColor(color), stack: 'costs',
+                })),
+            },
+            options: baseOptions({
+                indexAxis: 'y',
+                interaction: { mode: 'index', axis: 'y', intersect: false },
+                scales: {
+                    x: { stacked: true, beginAtZero: true, title: { display: true, text: 'PLN' } },
+                    y: { stacked: true, ticks: { autoSkip: false } },
+                },
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12 } },
+                    tooltip: {
+                        callbacks: {
+                            title: (tooltipItems) => items[tooltipItems[0].dataIndex].label,
+                            label: (item) => `${item.dataset.label}: ${number(item.parsed.x, 2)} PLN`,
+                            footer: (tooltipItems) => `Razem: ${number(tooltipItems.reduce((sum, item) => sum + item.parsed.x, 0), 2)} PLN`,
+                        },
+                    },
+                },
+                onClick: (event, elements) => {
+                    const item = elements.length ? items[elements[0].index] : null;
+                    if (!item || item.machine_id === null) return;
+                    window.location.href = filterLink({
+                        ...machineParams(item), occurrence_from: payload.meta.from, occurrence_to: payload.meta.to,
+                    });
+                },
+            }),
+        });
+    };
+
+    const renderReliability = (payload) => {
+        const buckets = payload.buckets;
+        const line = (label, data, color, yAxisID) => ({
+            label, data, yAxisID, borderColor: cssColor(color), backgroundColor: cssColor(color),
+            pointRadius: 3, tension: 0, spanGaps: true,
+        });
+        addChart('chart-reliability', {
+            type: 'line',
+            data: {
+                labels: buckets.map((bucket) => bucket.label),
+                datasets: [
+                    line('MTTR [h]', buckets.map((bucket) => bucket.mttr_h), '--red', 'y'),
+                    line('MTBF [dni]', buckets.map((bucket) => (bucket.mtbf_h === null ? null : bucket.mtbf_h / 24)), '--green', 'y1'),
+                ],
+            },
+            options: baseOptions({
+                scales: {
+                    y: { beginAtZero: true, title: { display: true, text: 'MTTR [h]' } },
+                    y1: {
+                        beginAtZero: true, position: 'right', grid: { drawOnChartArea: false },
+                        title: { display: true, text: 'MTBF [dni]' },
+                    },
+                },
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12 } },
+                    tooltip: {
+                        callbacks: {
+                            label: (item) => {
+                                const bucket = buckets[item.dataIndex];
+                                const size = item.datasetIndex === 0 ? bucket.mttr_n : bucket.mtbf_n;
+                                return `${item.dataset.label}: ${number(item.parsed.y, 1)} (n = ${size})`;
+                            },
+                        },
+                    },
+                },
+            }),
+        });
+    };
+
     const renderTypes = (payload) => {
         const buckets = payload.buckets;
         addChart('chart-types', {
@@ -431,7 +508,9 @@
         renderTrend(payload);
         renderPareto(payload);
         renderCosts(payload);
+        renderMachineCosts(payload);
         renderTypes(payload);
+        renderReliability(payload);
         renderMachineTable(payload);
         renderOverdue(payload);
     };

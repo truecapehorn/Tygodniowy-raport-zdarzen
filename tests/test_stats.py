@@ -222,6 +222,27 @@ class StatsCalculationTests(unittest.TestCase):
         self.assertEqual(payload["overdue"]["total"], 1)
         self.assertIsNone(kpi(payload, "plan_compliance_pct")["value"])
 
+    def test_machine_costs_include_all_events_and_merge_the_tail(self):
+        records = [
+            record(number, number, "Przegląd", datetime(2026, 11, 1, 8), service=number * 10, labor_pln=5)
+            for number in range(1, 13)
+        ]
+
+        items = compute_stats(records, [], preset="4w", now=NOW)["machine_costs"]
+
+        self.assertEqual(len(items), 11)
+        self.assertEqual(items[0]["cost"], {"labor": 5.0, "material": 0.0, "spare_parts": 0.0, "service": 120.0})
+        self.assertIsNone(items[-1]["machine_id"])
+        self.assertEqual(items[-1]["label"], "Pozostałe (2)")
+        self.assertEqual(items[-1]["cost"]["service"], 30.0)
+
+    def test_buckets_carry_mttr_and_mtbf(self):
+        payload = compute_stats(self.sample_records(), [], preset="4w", now=NOW)
+
+        buckets = payload["buckets"]
+        self.assertEqual(sum(bucket["mttr_n"] for bucket in buckets), kpi(payload, "mttr_h")["n"])
+        self.assertEqual(sum(bucket["mtbf_n"] for bucket in buckets), kpi(payload, "mtbf_h")["n"])
+
     def test_pareto_is_sorted_with_cumulative_share(self):
         records = [
             record(1, 1, "Awaria", datetime(2026, 11, 1, 8), datetime(2026, 11, 1, 14), 6.0),

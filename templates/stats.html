@@ -81,9 +81,19 @@
                 <p class="stats-hint">Robocizna to różnica między kosztem netto a pozostałymi składnikami.</p>
             </section>
             <section class="card stats-card">
+                <div class="card-title">Koszty na maszynę</div>
+                <div class="stats-chart"><canvas id="chart-machine-costs" role="img" aria-label="Wykres kosztów na maszynę z podziałem na robociznę, materiał, części i serwis"></canvas></div>
+                <p class="stats-hint">10 najdroższych maszyn, reszta w „Pozostałe”. Kliknij słupek, aby zobaczyć zdarzenia maszyny.</p>
+            </section>
+            <section class="card stats-card">
                 <div class="card-title">Rodzaje zdarzeń</div>
                 <div class="stats-chart"><canvas id="chart-types" role="img" aria-label="Wykres liczby zdarzeń według rodzaju w kolejnych okresach"></canvas></div>
                 <p class="stats-hint">Im mniej awarii względem przeglądów, tym bardziej planowa praca utrzymania ruchu.</p>
+            </section>
+            <section class="card stats-card">
+                <div class="card-title">MTTR i MTBF w czasie</div>
+                <div class="stats-chart"><canvas id="chart-reliability" role="img" aria-label="Wykres średniego czasu naprawy i średniego czasu między awariami w kolejnych okresach"></canvas></div>
+                <p class="stats-hint">Lepiej, gdy MTTR maleje, a MTBF rośnie. Liczbę próbek (n) pokazuje dymek.</p>
             </section>
         </div>
 

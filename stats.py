@@ -41,6 +41,8 @@ NO_FACTORY_LIMIT = (3, 3, 3)
 MAX_SHIFTS = 3
 PARETO_LIMIT = 10
 OVERDUE_LIMIT = 8
+MACHINE_COST_LIMIT = 10
+COST_KEYS = ("labor", "material", "spare_parts", "service")
 MONTH_ABBREVIATIONS = ("sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru")
 
 # key, Polish label, unit, which direction is an improvement
@@ -69,6 +71,43 @@ def _round(value: float | None, digits: int = 2) -> float | None:
 
 def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
+
+
+def cost_breakdown(item: dict[str, Any]) -> dict[str, float]:
+    """Cost components of a record; labor is what remains of the net total."""
+    parts = {key: _number(item[f"{key}_cost"]) for key in COST_KEYS[1:]}
+    return {"labor": max(0.0, _number(item["total_cost"]) - sum(parts.values())), **parts}
+
+
+def machine_cost_items(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Costs per machine (all event types), most expensive first; the tail is merged into one row."""
+    by_machine: dict[int, dict[str, Any]] = {}
+    for item in records:
+        row = by_machine.setdefault(item["machine_id"], {
+            "machine_id": item["machine_id"],
+            "label": machine_label(item["machine_name"], item["machine_type"]),
+            "name": item["machine_name"],
+            "machine_type": item["machine_type"],
+            "serial_number": item["serial_number"],
+            "cost": dict.fromkeys(COST_KEYS, 0.0),
+        })
+        for key, value in cost_breakdown(item).items():
+            row["cost"][key] += value
+    rows = sorted(
+        (row for row in by_machine.values() if sum(row["cost"].values()) > 0),
+        key=lambda row: (-sum(row["cost"].values()), row["label"].lower()),
+    )
+    rest = rows[MACHINE_COST_LIMIT:]
+    rows = rows[:MACHINE_COST_LIMIT]
+    if rest:
+        rows.append({
+            "machine_id": None,
+            "label": f"Pozostałe ({len(rest)})",
+            "cost": {key: sum(row["cost"][key] for row in rest) for key in COST_KEYS},
+        })
+    for row in rows:
+        row["cost"] = {key: _round(value) for key, value in row["cost"].items()}
+    return rows
 
 
 def normalize_shifts(value: Any) -> int:
@@ -377,7 +416,7 @@ def compute_stats(
         bucket.update(
             failures=0, downtime_h=0.0,
             types={name: 0 for name in EVENT_TYPE_ORDER},
-            cost={"labor": 0.0, "material": 0.0, "spare_parts": 0.0, "service": 0.0},
+            cost=dict.fromkeys(COST_KEYS, 0.0),
         )
     for item in in_range:
         bucket = buckets[bucket_index[bucket_key(item["occurrence_at"].date(), grouping)]]
@@ -386,16 +425,17 @@ def compute_stats(
         if item["event_type"] == FAILURE_TYPE:
             bucket["failures"] += 1
             bucket["downtime_h"] += _number(item["downtime_hours"])
-        material = _number(item["material_cost"])
-        spare_parts = _number(item["spare_parts_cost"])
-        service = _number(item["service_cost"])
-        bucket["cost"]["material"] += material
-        bucket["cost"]["spare_parts"] += spare_parts
-        bucket["cost"]["service"] += service
-        bucket["cost"]["labor"] += max(0.0, _number(item["total_cost"]) - material - spare_parts - service)
+        for key, value in cost_breakdown(item).items():
+            bucket["cost"][key] += value
     bucket_payload = []
     for bucket in buckets:
+        # MTTR i MTBF w przedziale: te same definicje co w KPI.
+        metrics = period_metrics(records, intervals, scheduled, bucket["from"], bucket["to"], now)
         bucket_payload.append({
+            "mttr_h": _round(metrics["mttr_h"]),
+            "mttr_n": metrics["mttr_n"],
+            "mtbf_h": _round(metrics["mtbf_h"]),
+            "mtbf_n": metrics["mtbf_n"],
             "label": bucket["label"],
             "from": bucket["from"].isoformat(),
             "to": bucket["to"].isoformat(),
@@ -508,6 +548,7 @@ def compute_stats(
         "kpis": build_kpis(current_metrics, previous_metrics),
         "buckets": bucket_payload,
         "machines": machines,
+        "machine_costs": machine_cost_items(in_range),
         "pareto": {"metric": pareto_metric, "items": pareto_items},
         "overdue": {"total": len(overdue_events), "items": overdue},
     }
