@@ -6,7 +6,7 @@
 {% endmacro %}
 <div class="card">
     <div class="card-title">{{ 'Edycja części' if part else 'Nowa część zamienna' }}</div>
-    <form method="post" enctype="multipart/form-data">
+    <form method="post" enctype="multipart/form-data" autocomplete="off" class="part-form">
         <div class="form-grid">
             <div class="field"><label for="machine_id">Maszyna *</label>
                 <select id="machine_id" name="machine_id" required>
@@ -14,7 +14,7 @@
                     {% for m in machines %}<option value="{{ m.id }}" {% if values.get('machine_id')|string == m.id|string %}selected{% endif %}>{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</option>{% endfor %}
                 </select>
             </div>
-            {{ field('name', 'Nazwa części *', extra='required') }}
+            {{ field('name', 'Nazwa części *', extra='required autocomplete="off"') }}
             {{ field('sku', 'Numer katalogowy / SKU') }}
             {{ field('category', 'Kategoria / typ', extra='list="part-categories"') }}
             {{ field('quantity', 'Ilość na stanie *', 'number', 'min="0" step="any" required') }}
