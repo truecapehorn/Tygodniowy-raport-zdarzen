@@ -17,8 +17,19 @@
             <thead><tr><th>Zdjęcie</th><th>Nazwa</th><th>Kod / SKU</th><th>Stan</th><th>Minimum</th><th>Lokalizacja</th><th>Koszt netto [PLN]</th><th>Akcje</th></tr></thead>
             <tbody>
             {% for p in parts %}
-                <tr>
-                    <td>{% for image in p.images %}<a href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>{% endfor %}</td>
+                <tr class="part-detail-row" tabindex="0" aria-haspopup="dialog"
+                    aria-label="Pokaż szczegóły części {{ p.name }}"
+                    data-id="{{ p.id }}" data-name="{{ p.name }}"
+                    data-machine="{{ machine.name }} · {{ machine.machine_type }} · {{ machine.serial_number }}"
+                    data-sku="{{ p.sku or '' }}" data-category="{{ p.category or '' }}"
+                    data-quantity="{{ '%g'|format(p.quantity) }}" data-min-quantity="{{ '%g'|format(p.min_quantity) }}"
+                    data-unit="{{ p.unit }}" data-unit-cost="{{ '%.2f'|format(p.unit_cost) if p.unit_cost is not none else '' }}"
+                    data-location="{{ p.location or '' }}" data-notes="{{ p.notes or '' }}"
+                    data-created-at="{{ p.created_at }}" data-updated-at="{{ p.updated_at }}"
+                    data-edit-url="{{ url_for('part_edit', part_id=p.id) }}"
+                    data-stock-url="{{ url_for('part_stock', part_id=p.id) }}"
+                    data-delete-url="{{ url_for('part_delete', part_id=p.id) }}">
+                    <td class="part-image-cell">{% for image in p.images %}<a href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>{% endfor %}</td>
                     <td>{{ p.name }}{% if p.category %}<br><span class="text-muted text-sm">{{ p.category }}</span>{% endif %}</td>
                     <td>{{ p.sku or '' }}</td>
                     <td>{{ '%g'|format(p.quantity) }} {{ p.unit }}</td>
@@ -50,4 +61,122 @@
         </table>
     </div>
 </div>
+<div class="modal-backdrop" id="part-details-modal" aria-hidden="true">
+    <div class="modal-box part-modal-box" role="dialog" aria-modal="true" aria-labelledby="part-modal-title">
+        <div class="modal-header">
+            <h2 id="part-modal-title" class="u-font-size-1rem u-color-var-text">Szczegóły części</h2>
+            <button type="button" class="modal-close" id="part-modal-close" title="Zamknij" aria-label="Zamknij">&#10005;</button>
+        </div>
+        <div id="part-modal-images" class="part-modal-images" aria-label="Zdjęcia części"></div>
+        <div class="detail-grid">
+            <div class="detail-item"><div class="dl">ID części</div><div class="dv" id="part-modal-id"></div></div>
+            <div class="detail-item"><div class="dl">Maszyna</div><div class="dv" id="part-modal-machine"></div></div>
+            <div class="detail-item"><div class="dl">Nazwa</div><div class="dv" id="part-modal-name"></div></div>
+            <div class="detail-item"><div class="dl">Kod / SKU</div><div class="dv" id="part-modal-sku"></div></div>
+            <div class="detail-item"><div class="dl">Kategoria</div><div class="dv" id="part-modal-category"></div></div>
+            <div class="detail-item"><div class="dl">Stan</div><div class="dv" id="part-modal-quantity"></div></div>
+            <div class="detail-item"><div class="dl">Minimum</div><div class="dv" id="part-modal-min-quantity"></div></div>
+            <div class="detail-item"><div class="dl">Jednostka</div><div class="dv" id="part-modal-unit"></div></div>
+            <div class="detail-item"><div class="dl">Koszt jednostkowy netto</div><div class="dv" id="part-modal-unit-cost"></div></div>
+            <div class="detail-item"><div class="dl">Lokalizacja</div><div class="dv" id="part-modal-location"></div></div>
+            <div class="detail-item full"><div class="dl">Uwagi / opis</div><div class="dv" id="part-modal-notes"></div></div>
+            <div class="detail-item"><div class="dl">Dodano</div><div class="dv" id="part-modal-created-at"></div></div>
+            <div class="detail-item"><div class="dl">Ostatnia aktualizacja</div><div class="dv" id="part-modal-updated-at"></div></div>
+        </div>
+        {% if can_edit or can_delete %}
+        <div class="part-actions part-modal-actions">
+            {% if can_edit %}
+            <form method="post" id="part-modal-stock-form">
+                <input type="number" name="amount" value="1" min="0.001" step="any" aria-label="Ilość korekty">
+                <button class="btn btn-outline btn-sm" name="direction" value="+" aria-label="Zwiększ stan">+</button>
+                <button class="btn btn-outline btn-sm" name="direction" value="-" aria-label="Zmniejsz stan">−</button>
+            </form>
+            <a class="btn btn-outline btn-primary btn-sm" id="part-modal-edit" href="#">Edytuj</a>
+            {% endif %}
+            {% if can_delete %}
+            <form method="post" id="part-modal-delete-form" onsubmit="return confirm('Usunąć tę część z katalogu? Historia zużycia w rekordach zostanie zachowana.')">
+                <button class="btn btn-outline btn-danger btn-sm" type="submit">Usuń</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+<script>
+    (() => {
+        const modal = document.getElementById('part-details-modal');
+        const closeButton = document.getElementById('part-modal-close');
+        let lastFocusedRow = null;
+        const fields = {
+            id: 'part-modal-id',
+            machine: 'part-modal-machine',
+            name: 'part-modal-name',
+            sku: 'part-modal-sku',
+            category: 'part-modal-category',
+            unit: 'part-modal-unit',
+            location: 'part-modal-location',
+            notes: 'part-modal-notes',
+            createdAt: 'part-modal-created-at',
+            updatedAt: 'part-modal-updated-at'
+        };
+
+        function closeModal() {
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+            if (lastFocusedRow) lastFocusedRow.focus();
+        }
+
+        function openModal(row) {
+            lastFocusedRow = row;
+            const data = row.dataset;
+            document.getElementById('part-modal-title').textContent = data.name;
+            for (const [key, id] of Object.entries(fields)) {
+                document.getElementById(id).textContent = data[key];
+            }
+            document.getElementById('part-modal-quantity').textContent = `${data.quantity} ${data.unit}`;
+            document.getElementById('part-modal-min-quantity').textContent = `${data.minQuantity} ${data.unit}`;
+            document.getElementById('part-modal-unit-cost').textContent = data.unitCost ? `${data.unitCost} PLN` : '';
+
+            const images = document.getElementById('part-modal-images');
+            images.replaceChildren();
+            row.querySelectorAll('.part-image-cell a').forEach(link => {
+                const previewLink = link.cloneNode(true);
+                previewLink.className = 'part-detail-image-link';
+                previewLink.querySelector('img').className = 'part-detail-image';
+                images.append(previewLink);
+            });
+            if (!images.childElementCount) images.textContent = 'Brak zdjęć części.';
+
+            const stockForm = document.getElementById('part-modal-stock-form');
+            if (stockForm) stockForm.action = data.stockUrl;
+            const editLink = document.getElementById('part-modal-edit');
+            if (editLink) editLink.href = data.editUrl;
+            const deleteForm = document.getElementById('part-modal-delete-form');
+            if (deleteForm) deleteForm.action = data.deleteUrl;
+
+            modal.classList.add('open');
+            modal.setAttribute('aria-hidden', 'false');
+            closeButton.focus();
+        }
+
+        document.querySelectorAll('.part-detail-row').forEach(row => {
+            row.addEventListener('click', event => {
+                if (!event.target.closest('a, button, input, select, textarea, form, label')) openModal(row);
+            });
+            row.addEventListener('keydown', event => {
+                if ((event.key === 'Enter' || event.key === ' ') && !event.target.closest('a, button, input, select, textarea, form, label')) {
+                    event.preventDefault();
+                    openModal(row);
+                }
+            });
+        });
+        closeButton.addEventListener('click', closeModal);
+        modal.addEventListener('click', event => {
+            if (event.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && modal.classList.contains('open')) closeModal();
+        });
+    })();
+</script>
 {% endblock %}

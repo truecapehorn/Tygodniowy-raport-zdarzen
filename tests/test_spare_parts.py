@@ -69,6 +69,22 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn("Array.from(event.dataTransfer.files)", page)
         self.assertIn("event.clipboardData?.files", page)
 
+    def test_part_list_row_opens_full_details_with_permitted_actions(self):
+        self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",
+                      location="Magazyn A", notes="Zapas krytyczny")
+        page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
+        self.assertIn('class="part-detail-row" tabindex="0" aria-haspopup="dialog"', page)
+        for field in ("data-sku=\"LOZ-6204\"", "data-category=\"Łożyska\"",
+                      "data-unit-cost=\"12.50\"", "data-location=\"Magazyn A\"",
+                      "data-notes=\"Zapas krytyczny\""):
+            self.assertIn(field, page)
+        for detail in ("part-modal-id", "part-modal-machine", "part-modal-quantity",
+                       "part-modal-min-quantity", "part-modal-created-at", "part-modal-updated-at"):
+            self.assertIn(f'id="{detail}"', page)
+        self.assertIn('id="part-modal-stock-form"', page)
+        self.assertIn('id="part-modal-edit"', page)
+        self.assertIn('id="part-modal-delete-form"', page)
+
     def test_image_validation(self):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):
             self.add_part(image=(io.BytesIO(content), name))
