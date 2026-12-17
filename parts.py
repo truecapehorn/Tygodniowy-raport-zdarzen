@@ -2,17 +2,63 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
+import re
 import sqlite3
+import unicodedata
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from flask import (abort, flash, g, jsonify, redirect, render_template, request,
-                   send_from_directory, session, url_for)
+                   send_file, send_from_directory, session, url_for)
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from werkzeug.utils import secure_filename
+
+SPARE_PART_EXPORT_COLUMNS = [
+    "Maszyna",
+    "Typ maszyny",
+    "Numer seryjny",
+    "Nazwa części",
+    "SKU / indeks",
+    "Kategoria",
+    "Ilość na stanie",
+    "Ilość minimalna",
+    "Jednostka",
+    "Koszt jednostkowy [PLN]",
+    "Lokalizacja",
+    "Uwagi",
+]
+
+SPARE_PART_IMPORT_HEADER_ALIASES = {
+    "maszyna": "machine_name",
+    "nazwa maszyny": "machine_name",
+    "typ maszyny": "machine_type",
+    "typ model": "machine_type",
+    "model": "machine_type",
+    "numer seryjny": "serial_number",
+    "numer": "serial_number",
+    "nazwa czesci": "name",
+    "czesc": "name",
+    "sku indeks": "sku",
+    "sku": "sku",
+    "indeks": "sku",
+    "kategoria": "category",
+    "ilosc na stanie": "quantity",
+    "ilosc": "quantity",
+    "ilosc minimalna": "min_quantity",
+    "minimum": "min_quantity",
+    "jednostka": "unit",
+    "koszt jednostkowy pln": "unit_cost",
+    "koszt jednostkowy": "unit_cost",
+    "lokalizacja": "location",
+    "uwagi": "notes",
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS spare_parts (
@@ -67,6 +113,76 @@ def _number(value: Any, label: str, optional: bool = False) -> float | None:
 
 def is_low(part: Any) -> bool:
     return part["quantity"] <= part["min_quantity"]
+
+
+def _header_key(value: Any) -> str:
+    normalized = unicodedata.normalize("NFKD", str(value))
+    ascii_text = normalized.encode("ascii", "ignore").decode("ascii").casefold()
+    return re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _import_spare_parts_workbook(binary_content: bytes) -> list[tuple[int, dict[str, Any]]]:
+    workbook = load_workbook(io.BytesIO(binary_content), data_only=True, read_only=True)
+    try:
+        rows = list(workbook.active.iter_rows(values_only=True))
+    finally:
+        workbook.close()
+    if not rows:
+        raise ValueError("Plik Excel jest pusty.")
+
+    required = {"machine_name", "machine_type", "serial_number", "name"}
+    header_row_index = None
+    header_map: dict[str, int] = {}
+    for row_index, row in enumerate(rows[:10]):
+        candidate: dict[str, int] = {}
+        for column_index, header in enumerate(row):
+            if header is not None:
+                field = SPARE_PART_IMPORT_HEADER_ALIASES.get(_header_key(header))
+                if field:
+                    candidate.setdefault(field, column_index)
+        if required.issubset(candidate):
+            header_row_index = row_index
+            header_map = candidate
+            break
+    if header_row_index is None:
+        raise ValueError(
+            "Nie rozpoznano nagłówków. Wymagane są: Maszyna, Typ maszyny, "
+            "Numer seryjny i Nazwa części."
+        )
+
+    prepared: list[tuple[int, dict[str, Any]]] = []
+    for row_number, values in enumerate(rows[header_row_index + 1:], start=header_row_index + 2):
+        if not any(value not in (None, "") for value in values):
+            continue
+        item = {
+            field: _optional_text(
+                values[column] if column < len(values) else None
+            )
+            for field, column in header_map.items()
+            if field in {"machine_name", "machine_type", "serial_number", "name",
+                         "sku", "category", "unit", "location", "notes"}
+        }
+        if not all(item.get(field) for field in required):
+            prepared.append((row_number, {"invalid_required": True}))
+            continue
+        try:
+            for field, label in (("quantity", "Ilość na stanie"),
+                                 ("min_quantity", "Ilość minimalna"),
+                                 ("unit_cost", "Koszt jednostkowy")):
+                column = header_map.get(field)
+                value = values[column] if column is not None and column < len(values) else None
+                item[field] = _number(value, label, optional=True)
+        except ValueError as exc:
+            raise ValueError(f"Wiersz {row_number}: {exc}") from exc
+        prepared.append((row_number, item))
+    return prepared
 
 
 # ── Zużycie w rekordach (funkcje nie robią commit) ───────────────
@@ -265,6 +381,186 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     def log(action: str, details: str, part_id: int) -> None:
         log_activity(action, details, target_type="spare_part", target_id=part_id)
+
+    def require_admin() -> None:
+        if not app.config.get("TESTING") and session.get("role") != "admin":
+            abort(403)
+
+    @app.route("/admin/spare-parts/export")
+    def admin_export_spare_parts():
+        require_admin()
+        rows = get_db().execute(
+            """
+            SELECT m.name AS machine_name, m.machine_type, m.serial_number,
+                   p.name, p.sku, p.category, p.quantity, p.min_quantity, p.unit,
+                   p.unit_cost, p.location, p.notes
+            FROM spare_parts p
+            JOIN machines m ON m.id = p.machine_id
+            ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
+                     m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE
+            """
+        ).fetchall()
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "CZĘŚCI ZAMIENNE"
+        sheet.append(SPARE_PART_EXPORT_COLUMNS)
+        for row in rows:
+            sheet.append([row[column] for column in (
+                "machine_name", "machine_type", "serial_number", "name", "sku",
+                "category", "quantity", "min_quantity", "unit", "unit_cost",
+                "location", "notes",
+            )])
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for column, width in enumerate((24, 24, 20, 32, 20, 20, 18, 18, 14, 24, 24, 40), start=1):
+            sheet.column_dimensions[chr(64 + column)].width = width
+        output = io.BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        log_activity(
+            "export_spare_parts",
+            "Wyeksportowano katalog części zamiennych do pliku Excel.",
+            target_type="spare_parts",
+        )
+        return send_file(
+            output,
+            as_attachment=True,
+            download_name="czesci_zamienne.xlsx",
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    @app.route("/admin/spare-parts/import", methods=["POST"])
+    def admin_import_spare_parts():
+        require_admin()
+        upload = request.files.get("file")
+        if upload is None or not upload.filename:
+            flash("Wybierz plik Excel do importu.", "error")
+            return redirect(url_for("data_page", _anchor="spare-parts-transfer"))
+        try:
+            prepared = _import_spare_parts_workbook(upload.read())
+        except (ValueError, zipfile.BadZipFile, InvalidFileException, OSError) as exc:
+            flash(f"Nie udało się zaimportować części zamiennych: {exc}", "error")
+            return redirect(url_for("data_page", _anchor="spare-parts-transfer"))
+
+        db = get_db()
+        machines: dict[tuple[str, str, str], list[int]] = {}
+        for machine in db.execute("SELECT id, name, machine_type, serial_number FROM machines"):
+            key = tuple(_header_key(machine[field]) for field in ("name", "machine_type", "serial_number"))
+            machines.setdefault(key, []).append(machine["id"])
+        part_cache: dict[tuple[int, str, str], list[dict[str, Any]]] = {}
+        for row in db.execute("SELECT id, machine_id, name, sku FROM spare_parts"):
+            part = dict(row)
+            for kind, value in (("name", part["name"]), ("sku", part["sku"])):
+                if value:
+                    part_cache.setdefault((part["machine_id"], kind, _header_key(value)), []).append(part)
+
+        created = updated = skipped = 0
+        warnings: list[str] = []
+        timestamp = _now()
+        with db:
+            for row_number, item in prepared:
+                if item.get("invalid_required"):
+                    skipped += 1
+                    warnings.append(f"Wiersz {row_number}: brak danych maszyny lub nazwy części.")
+                    continue
+                machine_key = tuple(
+                    _header_key(item[field]) for field in ("machine_name", "machine_type", "serial_number")
+                )
+                machine_matches = machines.get(machine_key, [])
+                if len(machine_matches) != 1:
+                    skipped += 1
+                    reason = "maszyna nie istnieje" if not machine_matches else "maszyna jest niejednoznaczna"
+                    warnings.append(f"Wiersz {row_number}: {reason} w bazie.")
+                    continue
+                machine_id = machine_matches[0]
+                match_field = "sku" if item.get("sku") else "name"
+                match_key = _header_key(item.get(match_field) or item["name"])
+                matches = part_cache.get((machine_id, match_field, match_key), [])
+                if len(matches) > 1:
+                    skipped += 1
+                    warnings.append(f"Wiersz {row_number}: dopasowano kilka części.")
+                    continue
+
+                existing = matches[0] if matches else None
+                quantity = item.get("quantity")
+                minimum = item.get("min_quantity")
+                unit_cost = item.get("unit_cost")
+                if existing:
+                    new_values = {
+                        "name": item["name"],
+                        "sku": item.get("sku") or existing["sku"],
+                        "category": item.get("category"),
+                        "quantity": quantity if quantity is not None else None,
+                        "min_quantity": minimum if minimum is not None else None,
+                        "unit": item.get("unit"),
+                        "unit_cost": unit_cost,
+                        "location": item.get("location"),
+                        "notes": item.get("notes"),
+                    }
+                    db.execute(
+                        """
+                        UPDATE spare_parts SET
+                            name = COALESCE(?, name), sku = COALESCE(?, sku),
+                            category = COALESCE(?, category),
+                            quantity = COALESCE(?, quantity),
+                            min_quantity = COALESCE(?, min_quantity),
+                            unit = COALESCE(?, unit), unit_cost = COALESCE(?, unit_cost),
+                            location = COALESCE(?, location), notes = COALESCE(?, notes),
+                            updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (*new_values.values(), timestamp, existing["id"]),
+                    )
+                    for kind, old_value in (("name", existing["name"]), ("sku", existing["sku"])):
+                        if old_value:
+                            old_key = (machine_id, kind, _header_key(old_value))
+                            part_cache[old_key].remove(existing)
+                            if not part_cache[old_key]:
+                                del part_cache[old_key]
+                    existing.update({
+                        key: value for key, value in new_values.items() if value is not None
+                    })
+                    for kind, value in (("name", existing["name"]), ("sku", existing["sku"])):
+                        if value:
+                            part_cache.setdefault((machine_id, kind, _header_key(value)), []).append(existing)
+                    updated += 1
+                else:
+                    values = {
+                        "machine_id": machine_id,
+                        "name": item["name"],
+                        "sku": item.get("sku"),
+                        "category": item.get("category"),
+                        "quantity": quantity if quantity is not None else 0,
+                        "min_quantity": minimum if minimum is not None else 0,
+                        "unit": item.get("unit") or "szt.",
+                        "unit_cost": unit_cost,
+                        "location": item.get("location"),
+                        "notes": item.get("notes"),
+                        "created_at": timestamp,
+                        "updated_at": timestamp,
+                    }
+                    part_id = db.execute(
+                        f"INSERT INTO spare_parts({', '.join(values)}) "
+                        f"VALUES ({', '.join('?' for _ in values)})",
+                        list(values.values()),
+                    ).lastrowid
+                    inserted = {"id": part_id, **values}
+                    for kind, value in (("name", inserted["name"]), ("sku", inserted["sku"])):
+                        if value:
+                            part_cache.setdefault((machine_id, kind, _header_key(value)), []).append(inserted)
+                    created += 1
+
+        log_activity(
+            "import_spare_parts",
+            f"Zaimportowano katalog części: dodano {created}, zaktualizowano {updated}, pominięto {skipped}.",
+            target_type="spare_parts",
+        )
+        flash(
+            f"Import zakończony. Dodano: {created}, zaktualizowano: {updated}, pominięto: {skipped}."
+            + (f" Szczegóły pominięć: {'; '.join(warnings[:5])}" if warnings else ""),
+            "success",
+        )
+        return redirect(url_for("data_page", _anchor="spare-parts-transfer"))
 
     @app.route("/parts")
     def parts_machines():

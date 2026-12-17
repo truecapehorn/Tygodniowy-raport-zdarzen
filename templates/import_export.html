@@ -61,6 +61,28 @@
             </div>
         </div>
     </section>
+
+    <section class="card transfer-card" id="spare-parts-transfer">
+        <div class="card-title">Import / export listy części zamiennych</div>
+        <p class="transfer-description">
+            Eksportuj katalog części do Excela lub zaimportuj plik dla istniejących maszyn.
+            Dopasowane części zostaną zaktualizowane po SKU albo nazwie, brakujące zostaną dodane,
+            a puste komórki nie nadpiszą istniejących danych.
+        </p>
+        <div class="transfer-actions">
+            <form class="transfer-action" method="post" action="{{ url_for('admin_import_spare_parts') }}" enctype="multipart/form-data">
+                <label class="transfer-action-label" for="spare-parts-import-file">Import z pliku Excel</label>
+                <div class="transfer-control-row">
+                    <input id="spare-parts-import-file" type="file" name="file" accept=".xlsx" required>
+                    <button type="submit" class="btn btn-primary">Importuj części</button>
+                </div>
+            </form>
+            <div class="transfer-action">
+                <span class="transfer-action-label">Eksport do pliku Excel</span>
+                <a href="{{ url_for('admin_export_spare_parts') }}" class="btn btn-success">Eksportuj części (.xlsx)</a>
+            </div>
+        </div>
+    </section>
     {% endif %}
 
 {% if user_role == 'admin' %}

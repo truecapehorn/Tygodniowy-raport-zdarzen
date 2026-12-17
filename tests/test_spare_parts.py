@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from app import create_app, get_db, init_db, restore_from_record_trash
+from openpyxl import Workbook, load_workbook
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 16
 
@@ -128,6 +129,68 @@ class SparePartsTests(unittest.TestCase):
             session["role"] = "admin"
         self.client.post(f"/admin/machines/{self.machine}/delete")
         self.assertIsNone(self.part())
+
+    def test_spare_parts_import_export_round_trip_and_update(self):
+        with self.client.session_transaction() as session:
+            session["logged_in"] = True
+            session["role"] = "admin"
+        settings = self.client.get("/admin/settings").get_data(as_text=True)
+        self.assertIn("Import / export listy części zamiennych", settings)
+        self.assertIn("/admin/spare-parts/import", settings)
+        self.assertIn("/admin/spare-parts/export", settings)
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append([
+            "Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części", "SKU / indeks",
+            "Kategoria", "Ilość na stanie", "Ilość minimalna", "Jednostka",
+            "Koszt jednostkowy [PLN]", "Lokalizacja", "Uwagi",
+        ])
+        sheet.append([
+            "Prasa", "P1", "S1", "Łożysko 6204", "LOZ-6204", "Łożyska",
+            12, 3, "szt.", 4.5, "Magazyn A", "Zapas krytyczny",
+        ])
+        sheet.append([
+            "Nieznana", "P2", "S2", "Silnik", "SIL-1", None, 1, None,
+            None, None, None, None,
+        ])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        response = self.client.post(
+            "/admin/spare-parts/import",
+            data={"file": (io.BytesIO(buffer.getvalue()), "czesci.xlsx")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn("Dodano: 1, zaktualizowano: 0, pominięto: 1", response.get_data(as_text=True))
+        part = self.part()
+        self.assertEqual(
+            (part["name"], part["sku"], part["quantity"], part["min_quantity"], part["unit_cost"]),
+            ("Łożysko 6204", "LOZ-6204", 12, 3, 4.5),
+        )
+
+        exported = self.client.get("/admin/spare-parts/export")
+        self.assertEqual(exported.status_code, 200)
+        rows = list(load_workbook(io.BytesIO(exported.data), data_only=True).active.iter_rows(values_only=True))
+        self.assertEqual(rows[0][0:4], ("Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części"))
+        self.assertEqual(rows[1][3:7], ("Łożysko 6204", "LOZ-6204", "Łożyska", 12))
+
+        update = Workbook()
+        update.active.append(["Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części",
+                              "SKU / indeks", "Ilość na stanie", "Uwagi"])
+        update.active.append(["Prasa", "P1", "S1", "Łożysko 6204 2RS", "LOZ-6204", 9, None])
+        update_buffer = io.BytesIO()
+        update.save(update_buffer)
+        response = self.client.post(
+            "/admin/spare-parts/import",
+            data={"file": (io.BytesIO(update_buffer.getvalue()), "aktualizacja.xlsx")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn("Dodano: 0, zaktualizowano: 1, pominięto: 0", response.get_data(as_text=True))
+        updated = self.part()
+        self.assertEqual((updated["name"], updated["quantity"], updated["category"], updated["notes"]),
+                         ("Łożysko 6204 2RS", 9, "Łożyska", "Zapas krytyczny"))
 
 
 if __name__ == "__main__":
