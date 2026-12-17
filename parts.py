@@ -18,6 +18,7 @@ from flask import (abort, flash, g, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
 SPARE_PART_EXPORT_COLUMNS = [
@@ -752,6 +753,71 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         require("can_edit_records")
         part = part_or_404(part_id)
         return part_form(part, part["machine_id"])
+
+    @app.route("/parts/<int:part_id>/copy", methods=["GET", "POST"])
+    def part_copy(part_id: int):
+        require("can_create_records")
+        part = part_or_404(part_id)
+        db = get_db()
+        machines = db.execute(
+            "SELECT id, name, machine_type, serial_number FROM machines "
+            "WHERE id != ? ORDER BY name COLLATE NOCASE",
+            (part["machine_id"],),
+        ).fetchall()
+        if request.method == "POST":
+            target_id = request.form.get("machine_id", type=int)
+            target = db.execute("SELECT * FROM machines WHERE id = ?", (target_id,)).fetchone()
+            if target is None or target_id == part["machine_id"]:
+                flash("Wybierz istniejącą maszynę inną niż źródłowa.", "error")
+                return render_template("part_copy.html", part=part, machines=machines), 400
+
+            new_images: list[str] = []
+            try:
+                source_images = image_rows(db, part_id)
+                if not source_images and part["image"]:
+                    source_images = [{"filename": part["image"]}]
+                for image in source_images:
+                    filename = image["filename"]
+                    image_path = _image_dir(app.config["UPLOAD_DIR"]) / Path(filename).name
+                    new_images.append(save_image(
+                        FileStorage(stream=io.BytesIO(image_path.read_bytes()), filename=filename),
+                        app.config["UPLOAD_DIR"],
+                        app.config.get("MAX_CONTENT_LENGTH"),
+                    ))
+
+                timestamp = _now()
+                with db:
+                    copied_id = db.execute(
+                        """
+                        INSERT INTO spare_parts(
+                            machine_id, name, sku, category, quantity, min_quantity, unit,
+                            unit_cost, location, image, notes, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            target_id, part["name"], part["sku"], part["category"],
+                            part["quantity"], part["min_quantity"], part["unit"],
+                            part["unit_cost"], part["location"],
+                            new_images[0] if new_images else None, part["notes"],
+                            timestamp, timestamp,
+                        ),
+                    ).lastrowid
+                    for filename in new_images:
+                        db.execute(
+                            "INSERT INTO spare_part_images(part_id, filename, created_at) "
+                            "VALUES (?, ?, ?)",
+                            (copied_id, filename, timestamp),
+                        )
+            except Exception:
+                for filename in new_images:
+                    delete_image(app.config["UPLOAD_DIR"], filename)
+                raise
+
+            log("copy_part", f"Skopiowano część „{part['name']}” do maszyny „{target['name']}”.", copied_id)
+            flash("Część została skopiowana.", "success")
+            return redirect(url_for("parts_list", machine_id=target_id))
+
+        return render_template("part_copy.html", part=part, machines=machines)
 
     @app.route("/parts/<int:part_id>/stock", methods=["POST"])
     def part_stock(part_id: int):

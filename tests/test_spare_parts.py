@@ -81,9 +81,64 @@ class SparePartsTests(unittest.TestCase):
         for detail in ("part-modal-id", "part-modal-machine", "part-modal-quantity",
                        "part-modal-min-quantity", "part-modal-created-at", "part-modal-updated-at"):
             self.assertIn(f'id="{detail}"', page)
-        self.assertIn('id="part-modal-stock-form"', page)
+        modal_start = page.index('<div class="modal-backdrop" id="part-details-modal"')
+        modal_end = page.index("</script>", modal_start)
+        modal = page[modal_start:modal_end]
+        self.assertNotIn('id="part-modal-stock-form"', modal)
+        self.assertNotIn('aria-label="Zwiększ stan"', modal)
+        self.assertLess(modal.index('id="part-modal-delete-form"'), modal.index('id="part-modal-edit"'))
+        self.assertLess(modal.index('id="part-modal-edit"'), modal.index('id="part-modal-copy"'))
         self.assertIn('id="part-modal-edit"', page)
-        self.assertIn('id="part-modal-delete-form"', page)
+
+    def test_part_copy_preserves_fields_and_duplicates_images(self):
+        self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",
+                      location="Magazyn A", notes="Zapas krytyczny",
+                      image=(io.BytesIO(PNG), "łożysko.png"))
+        original = self.part()
+        original_images = get_db().execute(
+            "SELECT filename FROM spare_part_images WHERE part_id = ?", (original["id"],)
+        ).fetchall()
+        target_id = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        get_db().commit()
+
+        form = self.client.get(f"/parts/{original['id']}/copy")
+        self.assertEqual(form.status_code, 200)
+        self.assertIn(f'value="{target_id}"', form.get_data(as_text=True))
+        response = self.client.post(f"/parts/{original['id']}/copy", data={"machine_id": target_id})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f"/parts/machine/{target_id}")
+
+        copied = get_db().execute(
+            "SELECT * FROM spare_parts WHERE machine_id = ?", (target_id,)
+        ).fetchone()
+        self.assertEqual(
+            (copied["name"], copied["sku"], copied["category"], copied["quantity"],
+             copied["min_quantity"], copied["unit"], copied["unit_cost"],
+             copied["location"], copied["notes"]),
+            (original["name"], original["sku"], original["category"], original["quantity"],
+             original["min_quantity"], original["unit"], original["unit_cost"],
+             original["location"], original["notes"]),
+        )
+        copied_images = get_db().execute(
+            "SELECT filename FROM spare_part_images WHERE part_id = ?", (copied["id"],)
+        ).fetchall()
+        self.assertEqual(len(copied_images), len(original_images))
+        self.assertTrue(set(image["filename"] for image in copied_images).isdisjoint(
+            image["filename"] for image in original_images
+        ))
+        for image in copied_images:
+            copied_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / image["filename"]
+            self.assertEqual(copied_path.read_bytes(), PNG)
+
+    def test_part_copy_rejects_source_machine_as_destination(self):
+        self.add_part()
+        response = self.client.post(
+            f"/parts/{self.part()['id']}/copy", data={"machine_id": self.machine}
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
 
     def test_image_validation(self):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):

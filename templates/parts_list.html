@@ -28,7 +28,8 @@
                     data-created-at="{{ p.created_at }}" data-updated-at="{{ p.updated_at }}"
                     data-edit-url="{{ url_for('part_edit', part_id=p.id) }}"
                     data-stock-url="{{ url_for('part_stock', part_id=p.id) }}"
-                    data-delete-url="{{ url_for('part_delete', part_id=p.id) }}">
+                    data-delete-url="{{ url_for('part_delete', part_id=p.id) }}"
+                    data-copy-url="{{ url_for('part_copy', part_id=p.id) }}">
                     <td class="part-image-cell">{% for image in p.images %}<a href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>{% endfor %}</td>
                     <td>{{ p.name }}{% if p.category %}<br><span class="text-muted text-sm">{{ p.category }}</span>{% endif %}</td>
                     <td>{{ p.sku or '' }}</td>
@@ -65,7 +66,20 @@
     <div class="modal-box part-modal-box" role="dialog" aria-modal="true" aria-labelledby="part-modal-title">
         <div class="modal-header">
             <h2 id="part-modal-title" class="u-font-size-1rem u-color-var-text">Szczegóły części</h2>
-            <button type="button" class="modal-close" id="part-modal-close" title="Zamknij" aria-label="Zamknij">&#10005;</button>
+            <div class="part-modal-header-actions">
+                {% if can_delete %}
+                <form method="post" id="part-modal-delete-form" onsubmit="return confirm('Usunąć tę część z katalogu? Historia zużycia w rekordach zostanie zachowana.')">
+                    <button class="btn btn-outline btn-danger btn-sm" type="submit">Usuń</button>
+                </form>
+                {% endif %}
+                {% if can_edit %}
+                <a class="btn btn-outline btn-primary btn-sm" id="part-modal-edit" href="#">Edytuj</a>
+                {% endif %}
+                {% if can_add %}
+                <a class="btn btn-outline btn-sm" id="part-modal-copy" href="#">Kopiuj</a>
+                {% endif %}
+                <button type="button" class="modal-close" id="part-modal-close" title="Zamknij" aria-label="Zamknij">&#10005;</button>
+            </div>
         </div>
         <div id="part-modal-images" class="part-modal-images" aria-label="Zdjęcia części"></div>
         <div class="detail-grid">
@@ -83,23 +97,6 @@
             <div class="detail-item"><div class="dl">Dodano</div><div class="dv" id="part-modal-created-at"></div></div>
             <div class="detail-item"><div class="dl">Ostatnia aktualizacja</div><div class="dv" id="part-modal-updated-at"></div></div>
         </div>
-        {% if can_edit or can_delete %}
-        <div class="part-actions part-modal-actions">
-            {% if can_edit %}
-            <form method="post" id="part-modal-stock-form">
-                <input type="number" name="amount" value="1" min="0.001" step="any" aria-label="Ilość korekty">
-                <button class="btn btn-outline btn-sm" name="direction" value="+" aria-label="Zwiększ stan">+</button>
-                <button class="btn btn-outline btn-sm" name="direction" value="-" aria-label="Zmniejsz stan">−</button>
-            </form>
-            <a class="btn btn-outline btn-primary btn-sm" id="part-modal-edit" href="#">Edytuj</a>
-            {% endif %}
-            {% if can_delete %}
-            <form method="post" id="part-modal-delete-form" onsubmit="return confirm('Usunąć tę część z katalogu? Historia zużycia w rekordach zostanie zachowana.')">
-                <button class="btn btn-outline btn-danger btn-sm" type="submit">Usuń</button>
-            </form>
-            {% endif %}
-        </div>
-        {% endif %}
     </div>
 </div>
 <script>
@@ -147,12 +144,12 @@
             });
             if (!images.childElementCount) images.textContent = 'Brak zdjęć części.';
 
-            const stockForm = document.getElementById('part-modal-stock-form');
-            if (stockForm) stockForm.action = data.stockUrl;
             const editLink = document.getElementById('part-modal-edit');
             if (editLink) editLink.href = data.editUrl;
             const deleteForm = document.getElementById('part-modal-delete-form');
             if (deleteForm) deleteForm.action = data.deleteUrl;
+            const copyLink = document.getElementById('part-modal-copy');
+            if (copyLink) copyLink.href = data.copyUrl;
 
             modal.classList.add('open');
             modal.setAttribute('aria-hidden', 'false');

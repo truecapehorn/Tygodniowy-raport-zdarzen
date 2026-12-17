@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Kopiowanie części{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-title">Kopiowanie części: {{ part.name }}</div>
+    <p class="text-muted">Kopia zachowa parametry, stan magazynowy i zdjęcia. Wybierz maszynę docelową.</p>
+    <form method="post" class="part-form">
+        <div class="field">
+            <label for="machine_id">Maszyna docelowa *</label>
+            <select id="machine_id" name="machine_id" required {% if not machines %}disabled{% endif %}>
+                <option value="">— wybierz —</option>
+                {% for machine in machines %}
+                <option value="{{ machine.id }}">{{ machine.name }} · {{ machine.machine_type }} · {{ machine.serial_number }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% if not machines %}
+        <p class="text-muted">Brak innych maszyn, na które można skopiować tę część.</p>
+        {% endif %}
+        <div class="part-toolbar">
+            <button class="btn btn-outline btn-primary" type="submit" {% if not machines %}disabled{% endif %}>Kopiuj część</button>
+            <a class="btn btn-outline" href="{{ url_for('parts_list', machine_id=part.machine_id) }}">Anuluj</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
