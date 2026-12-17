@@ -39,6 +39,17 @@ async function barcode(file){
   await load('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
   const d=document.body.appendChild(document.createElement('div')); d.id='reader'; d.hidden=true;
   try{return await new Html5Qrcode('reader').scanFile(file,false)}catch{}finally{d.remove()}}
+async function prepareOcrImage(file){
+  const image=await createImageBitmap(file), scale=Math.min(2,2200/Math.max(image.width,image.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.round(image.width*scale); canvas.height=Math.round(image.height*scale);
+  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+  image.close();
+  return canvas}
+function isReadableOcrLine(line){
+  const text=line.text.trim(), visible=[...text].filter(char=>!/\s/.test(char)).length;
+  const useful=[...text].filter(char=>/[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż]/.test(char)).length;
+  return line.confidence>=65&&visible>2&&useful/visible>=.75}
 function assign(field,text){const i=f[field];
   if(!i.value||confirm(`Zastąpić „${i.value}” tekstem „${text}”?`))i.value=text}
 function chip(text){const row=document.createElement('div'), s=document.createElement('span');
@@ -54,14 +65,17 @@ $('#scan').onchange=async e=>{const file=e.target.files[0]; if(!file)return;
   try{
     say('Ładuję moduł OCR…');
     await load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const {data}=await Tesseract.recognize(file,'pol+eng',{logger:({status,progress})=>{
+    const worker=await Tesseract.createWorker(['eng','pol'],1,{logger:({status,progress})=>{
       const percent=Number.isFinite(progress)?` ${Math.round(progress*100)}%`:'';
       say(`${status==='recognizing text'?'Rozpoznaję tekst…':
         status==='loading language traineddata'?'Pobieram dane językowe OCR…':'Przygotowuję OCR…'}${percent}`);
     }});
-    const lines=data.lines
-      .filter(line=>line.confidence>=45&&line.text.trim().length>2)
-      .map(line=>line.text.trim());
+    let lines=[];
+    try{
+      await worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
+      const {data}=await worker.recognize(await prepareOcrImage(file));
+      lines=data.lines.filter(isReadableOcrLine).map(line=>line.text.trim());
+    }finally{await worker.terminate()}
     if(!lines.length){
       say(code?'Kod kreskowy odczytany, ale tekst z etykiety jest nieczytelny.':
         'Nie udało się odczytać tekstu. Zrób wyraźniejsze zdjęcie etykiety z bliska.');
