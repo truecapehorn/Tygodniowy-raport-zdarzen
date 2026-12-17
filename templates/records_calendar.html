@@ -278,6 +278,7 @@ function renderCalendarRecord(record) {
         html += `</div><div class="u-margin-top-5rem"><a href="/record/${record.id}/attachments.zip" class="btn btn-outline btn-success btn-sm">&#11015; Pobierz</a></div></div>`;
     }
     calendarRecordContent.innerHTML = html;
+    UsedParts.view(calendarRecordContent, record.used_parts);
     setCalendarActionVisibility('view');
 }
 function calendarFormatDateTime(value) {
@@ -285,6 +286,7 @@ function calendarFormatDateTime(value) {
     return match ? `${match[3]}-${match[2]}-${match[1]} ${match[4]}:${match[5]}` : value;
 }
 async function openCalendarRecord(recordId) {
+    calendarUsedParts = null;
     calendarRecordTitle.textContent = 'Wczytywanie…';
     calendarRecordContent.textContent = '';
     setCalendarActionVisibility('loading');
@@ -348,6 +350,7 @@ function enterCalendarRecordEdit() {
         : '<span class="text-muted text-sm">Brak załączników.</span>';
     calendarRecordContent.innerHTML = `<div class="form-grid u-margin-bottom-75rem">${basicFields.join('')}</div>
         <div class="form-grid3 u-margin-bottom-75rem">${descriptionFields.join('')}</div>
+        <div id="calendar-used-parts" class="used-parts-box"></div>
         <div class="form-grid">${costFields.join('')}</div>
         <div class="form-grid3 u-margin-bottom-75rem">${textareaField('UWAGI', 'notes', record.notes)}</div>
         <hr class="sep">
@@ -360,6 +363,10 @@ function enterCalendarRecordEdit() {
             <div class="calendar-edit-file-preview" id="calendar-edit-file-preview"></div>
         </div>`;
     initCalendarEditAttachments();
+    // Ponowne renderowanie (np. po usunięciu załącznika) zachowuje wybór części.
+    calendarUsedParts = UsedParts.mount(document.getElementById('calendar-used-parts'),
+        ['calendar-edit-machine_name', 'calendar-edit-machine_type', 'calendar-edit-serial_number'],
+        calendarUsedParts ? calendarUsedParts.value() : record.used_parts);
     refreshCalendarMachineChoices();
     renderCalendarEditFilePreview();
     setCalendarActionVisibility('edit');
@@ -402,6 +409,7 @@ function syncCalendarDisplayDateTime(picker) {
         match ? `${match[3]}-${match[2]}-${match[1]} ${match[4]}:${match[5]}` : '';
 }
 let calendarEditFiles = [];
+let calendarUsedParts = null;
 function renderCalendarEditFilePreview() {
     const preview = document.getElementById('calendar-edit-file-preview');
     if (!preview) return;
@@ -475,6 +483,7 @@ async function saveCalendarRecordEdit() {
         const value = field.value;
         data[name] = value;
     }
+    data.used_parts = calendarUsedParts.value();
     const button = document.getElementById('calendar-record-save');
     button.disabled = true;
     try {
@@ -495,6 +504,7 @@ async function saveCalendarRecordEdit() {
             const uploadResult = await uploadResponse.json();
             if (!uploadResponse.ok) throw new Error(uploadResult.error || 'Nie udało się dodać załączników.');
         }
+        if (result.warnings?.length) alert(result.warnings.join('\n'));
         window.location.reload();
     } catch (error) {
         alert(error.message);
@@ -555,6 +565,7 @@ document.getElementById('calendar-record-edit')?.addEventListener('click', enter
 document.getElementById('calendar-record-save')?.addEventListener('click', saveCalendarRecordEdit);
 document.getElementById('calendar-record-cancel')?.addEventListener('click', () => {
     calendarEditFiles = [];
+    calendarUsedParts = null;
     if (calendarCurrentRecord) renderCalendarRecord(calendarCurrentRecord);
 });
 document.getElementById('calendar-record-delete')?.addEventListener('click', deleteCalendarRecord);
@@ -562,4 +573,5 @@ document.getElementById('calendar-record-pdf').addEventListener('click', exportC
 </script>
 <script src="{{ url_for('static', filename='js/calendar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>
+<script src="{{ url_for('static', filename='js/used_parts.js') }}"></script>
 {% endblock %}

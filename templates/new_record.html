@@ -96,6 +96,10 @@
                 <label>Wymienione części</label>
                 <textarea name="replaced_parts" placeholder="Lista wymienionych części">{{ form_values.get('replaced_parts', '') }}</textarea>
             </div>
+            <div class="field record-field-wide">
+                <input type="hidden" name="used_parts" id="used-parts-value" value="{{ form_values.get('used_parts', '') }}">
+                <div id="used-parts" class="used-parts-box"></div>
+            </div>
             <div class="field">
                 <label>Osoby biorące udział w interwencji</label>
                 <input type="text" name="participants" value="{{ form_values.get('participants', '') }}" placeholder="np. Jan Kowalski, Anna Nowak">
@@ -287,15 +291,12 @@
         }
     });
 
-    // Submit via fetch so pasted/dropped files are included
+    // Zwykłe wysłanie formularza (komunikaty nie giną); wklejone i upuszczone pliki trafiają do pola plików.
     const mainForm = document.querySelector('form');
-    mainForm.addEventListener('submit', async e => {
-        e.preventDefault();
-        const fd = new FormData(mainForm);
-        fd.delete('attachments');
-        uploadFiles.forEach(f => fd.append('attachments', f));
-        const resp = await fetch('', { method: 'POST', body: fd });
-        window.location.href = resp.url;
+    mainForm.addEventListener('submit', () => {
+        const transfer = new DataTransfer();
+        uploadFiles.forEach(f => transfer.items.add(f));
+        attachInput.files = transfer.files;
     });
 
     // ── Record popup ─────────────────────────────────────────────────
@@ -565,4 +566,14 @@
     })();
 </script>
 <script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>
+<script src="{{ url_for('static', filename='js/used_parts.js') }}"></script>
+<script>
+    (() => {
+        const hidden = document.getElementById('used-parts-value');
+        let initial = [];
+        try { initial = JSON.parse(hidden.value || '[]'); } catch (_) {}
+        UsedParts.mount(document.getElementById('used-parts'), ['machine_name', 'machine_type', 'serial_number'],
+            initial, items => { hidden.value = JSON.stringify(items); });
+    })();
+</script>
 {% endblock %}

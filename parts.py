@@ -1,0 +1,417 @@
+"""Części zamienne: katalog, zdjęcia i rozliczanie zużycia w rekordach."""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from flask import (abort, flash, g, jsonify, redirect, render_template, request,
+                   send_from_directory, session, url_for)
+from werkzeug.utils import secure_filename
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS spare_parts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    sku TEXT,
+    category TEXT,
+    quantity REAL NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    min_quantity REAL NOT NULL DEFAULT 0 CHECK (min_quantity >= 0),
+    unit TEXT NOT NULL DEFAULT 'szt.',
+    unit_cost REAL,
+    location TEXT,
+    image TEXT,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS record_parts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL,
+    part_id INTEGER,
+    part_name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    quantity REAL NOT NULL CHECK (quantity > 0)
+);
+CREATE INDEX IF NOT EXISTS ix_spare_parts_machine ON spare_parts(machine_id);
+CREATE INDEX IF NOT EXISTS ix_record_parts_record ON record_parts(record_id);
+"""
+
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _number(value: Any, label: str, optional: bool = False) -> float | None:
+    text = str(value if value is not None else "").strip().replace(",", ".")
+    if not text:
+        if optional:
+            return None
+        raise ValueError(f"{label}: podaj liczbę.")
+    try:
+        number = float(text)
+    except ValueError:
+        raise ValueError(f"{label}: nieprawidłowa liczba.") from None
+    if not math.isfinite(number) or number < 0:
+        raise ValueError(f"{label}: wartość nie może być ujemna.")
+    return round(number, 3)
+
+
+def is_low(part: Any) -> bool:
+    return part["quantity"] <= part["min_quantity"]
+
+
+# ── Zużycie w rekordach (funkcje nie robią commit) ───────────────
+
+def parse_used_parts(raw: Any) -> list[dict[str, Any]] | None:
+    """None oznacza „nie zmieniaj zużycia”, pusta lista - „usuń zużycie”."""
+    if raw is None or raw == "":
+        return None
+    try:
+        items = json.loads(raw) if isinstance(raw, str) else raw
+        parsed: list[dict[str, Any]] = []
+        for item in items:
+            if item.get("new_name"):
+                parsed.append({"new_name": str(item["new_name"]).strip()})
+                continue
+            quantity = _number(item.get("quantity"), "Zużyta ilość")
+            if not quantity:
+                raise ValueError("Zużyta ilość musi być większa od zera.")
+            parsed.append({"part_id": int(item["part_id"]), "quantity": quantity})
+        return parsed
+    except (TypeError, KeyError, AttributeError, json.JSONDecodeError):
+        raise ValueError("Nieprawidłowe dane zużytych części.") from None
+
+
+def _warn(message: str) -> None:
+    g.setdefault("part_warnings", []).append(message)
+
+
+def _change_stock(db: sqlite3.Connection, part_id: int, delta: float) -> None:
+    """Zmienia stan o delta; warunek w UPDATE chroni przed stanem ujemnym."""
+    cursor = db.execute(
+        "UPDATE spare_parts SET quantity = ROUND(quantity + ?, 3), updated_at = ? "
+        "WHERE id = ? AND ROUND(quantity + ?, 3) >= 0",
+        (delta, _now(), part_id, delta),
+    )
+    part = db.execute("SELECT * FROM spare_parts WHERE id = ?", (part_id,)).fetchone()
+    if part is None:
+        raise ValueError("Wybrana część nie istnieje.")
+    if cursor.rowcount == 0:
+        raise ValueError(
+            f"Za mało części „{part['name']}” na stanie "
+            f"(dostępne: {part['quantity']:g} {part['unit']})."
+        )
+    if delta < 0 and is_low(part):
+        _warn(
+            f"Niski stan części „{part['name']}”: {part['quantity']:g} {part['unit']} "
+            f"(minimum {part['min_quantity']:g})."
+        )
+
+
+def apply_record_parts(db: sqlite3.Connection, record_id: int, machine_id: int,
+                       items: list[dict[str, Any]] | None) -> None:
+    """Ustawia zużycie rekordu i koryguje magazyn tylko o różnicę."""
+    if items is None:
+        return
+    wanted: dict[int, float] = {}
+    for item in items:
+        if "new_name" in item:
+            _add_catalog_stub(db, record_id, machine_id, item["new_name"])
+        else:
+            wanted[item["part_id"]] = round(wanted.get(item["part_id"], 0) + item["quantity"], 3)
+    current = {
+        row["part_id"]: row["quantity"]
+        for row in db.execute(
+            "SELECT part_id, SUM(quantity) AS quantity FROM record_parts "
+            "WHERE record_id = ? AND part_id IS NOT NULL GROUP BY part_id", (record_id,))
+    }
+    for part_id in set(wanted) | set(current):
+        before, after = current.get(part_id, 0), wanted.get(part_id, 0)
+        if before == after:
+            continue
+        _change_stock(db, part_id, round(before - after, 3))
+        db.execute("DELETE FROM record_parts WHERE record_id = ? AND part_id = ?", (record_id, part_id))
+        if after:
+            db.execute(
+                "INSERT INTO record_parts(record_id, part_id, part_name, unit, quantity) "
+                "SELECT ?, id, name, unit, ? FROM spare_parts WHERE id = ?",
+                (record_id, after, part_id))
+
+
+def _add_catalog_stub(db: sqlite3.Connection, record_id: int, machine_id: int, name: str) -> None:
+    """Nowa część wpisana w rekordzie: trafia do katalogu (stan 0) i do pola tekstowego."""
+    if not name:
+        return
+    exists = db.execute(
+        "SELECT 1 FROM spare_parts WHERE machine_id = ? AND name = ?", (machine_id, name)).fetchone()
+    if not exists:
+        db.execute(
+            "INSERT INTO spare_parts(machine_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (machine_id, name, _now(), _now()))
+    row = db.execute("SELECT replaced_parts FROM repair_records WHERE id = ?", (record_id,)).fetchone()
+    text = (row["replaced_parts"] or "").strip()
+    if name not in text:
+        db.execute("UPDATE repair_records SET replaced_parts = ? WHERE id = ?",
+                   (f"{text}\n{name}".strip(), record_id))
+
+
+def record_parts(db: sqlite3.Connection, record_id: int) -> list[dict[str, Any]]:
+    return [dict(row) for row in db.execute(
+        "SELECT part_id, part_name, unit, quantity FROM record_parts WHERE record_id = ? ORDER BY id",
+        (record_id,))]
+
+
+def release_record_parts(db: sqlite3.Connection, record_id: int) -> None:
+    """Rekord trafia do kosza: części wracają na stan."""
+    for row in record_parts(db, record_id):
+        if row["part_id"] is not None:
+            _change_stock(db, row["part_id"], row["quantity"])
+    db.execute("DELETE FROM record_parts WHERE record_id = ?", (record_id,))
+
+
+def restore_record_parts(db: sqlite3.Connection, record_id: int, rows: list[dict[str, Any]]) -> None:
+    """Przywrócenie rekordu z kosza ponownie pobiera części z magazynu."""
+    for row in rows:
+        part_id = row["part_id"]
+        if part_id is not None and db.execute(
+                "SELECT 1 FROM spare_parts WHERE id = ?", (part_id,)).fetchone() is None:
+            part_id = None
+        if part_id is not None:
+            _change_stock(db, part_id, -row["quantity"])
+        db.execute(
+            "INSERT INTO record_parts(record_id, part_id, part_name, unit, quantity) VALUES (?, ?, ?, ?, ?)",
+            (record_id, part_id, row["part_name"], row["unit"], row["quantity"]))
+
+
+# ── Zdjęcia ──────────────────────────────────────────────────────
+
+def _image_dir(upload_dir: str) -> Path:
+    return Path(upload_dir) / "parts"
+
+
+def save_image(file_storage: Any, upload_dir: str, max_bytes: int | None) -> str:
+    safe = secure_filename(file_storage.filename or "")
+    suffix = Path(file_storage.filename or "").suffix.lower()
+    if suffix not in IMAGE_EXTENSIONS:
+        raise ValueError("Zdjęcie musi być w formacie PNG, JPG, GIF lub WEBP.")
+    data = file_storage.read()
+    if max_bytes and len(data) > max_bytes:
+        raise ValueError("Zdjęcie przekracza dozwolony rozmiar pliku.")
+    looks_like_image = (
+        data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+    if not looks_like_image:
+        raise ValueError("Plik nie jest prawidłowym obrazem.")
+    name = f"{uuid.uuid4().hex[:12]}_{Path(safe).stem[:60] or 'zdjecie'}{suffix}"
+    directory = _image_dir(upload_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / name).write_bytes(data)
+    return name
+
+
+def delete_image(upload_dir: str, name: str | None) -> None:
+    if name:
+        (_image_dir(upload_dir) / Path(name).name).unlink(missing_ok=True)
+
+
+def delete_machine_parts(db: sqlite3.Connection, machine_id: int, upload_dir: str) -> None:
+    """Sprząta katalog i zużycie przed usunięciem maszyny wraz z rekordami."""
+    # Zużycie części tej maszyny w rekordach innych maszyn zostaje jako historia.
+    db.execute(
+        "DELETE FROM record_parts WHERE record_id IN (SELECT id FROM repair_records WHERE machine_id = ?)",
+        (machine_id,))
+    db.execute(
+        "UPDATE record_parts SET part_id = NULL WHERE part_id IN (SELECT id FROM spare_parts WHERE machine_id = ?)",
+        (machine_id,))
+    for row in db.execute("SELECT image FROM spare_parts WHERE machine_id = ?", (machine_id,)).fetchall():
+        delete_image(upload_dir, row["image"])
+    db.execute("DELETE FROM spare_parts WHERE machine_id = ?", (machine_id,))
+
+
+# ── Widoki ───────────────────────────────────────────────────────
+
+def register(app: Any, get_db: Callable, has_permission: Callable, log_activity: Callable) -> None:
+    def allowed(permission: str) -> bool:
+        return bool(app.config.get("TESTING")) or has_permission(permission)
+
+    def rights() -> dict[str, bool]:
+        return {
+            "can_add": allowed("can_create_records"),
+            "can_edit": allowed("can_edit_records"),
+            "can_delete": allowed("can_delete_records"),
+        }
+
+    def require(permission: str) -> None:
+        if not allowed(permission):
+            abort(403)
+
+    def machine_or_404(machine_id: int) -> sqlite3.Row:
+        row = get_db().execute("SELECT * FROM machines WHERE id = ?", (machine_id,)).fetchone()
+        return row or abort(404)
+
+    def part_or_404(part_id: int) -> sqlite3.Row:
+        row = get_db().execute("SELECT * FROM spare_parts WHERE id = ?", (part_id,)).fetchone()
+        return row or abort(404)
+
+    def log(action: str, details: str, part_id: int) -> None:
+        log_activity(action, details, target_type="spare_part", target_id=part_id)
+
+    @app.route("/parts")
+    def parts_machines():
+        machines = get_db().execute(
+            """
+            SELECT m.id, m.name, m.machine_type, m.serial_number, m.machine_category,
+                   COUNT(p.id) AS positions,
+                   COALESCE(SUM(p.quantity), 0) AS total,
+                   COALESCE(SUM(p.quantity <= p.min_quantity), 0) AS low
+            FROM machines m LEFT JOIN spare_parts p ON p.machine_id = m.id
+            GROUP BY m.id ORDER BY m.name COLLATE NOCASE, m.serial_number
+            """).fetchall()
+        return render_template("parts_machines.html", machines=machines)
+
+    @app.route("/parts/machine/<int:machine_id>")
+    def parts_list(machine_id: int):
+        machine = machine_or_404(machine_id)
+        query = request.args.get("q", "").strip()
+        low_only = request.args.get("low") == "1"
+        rows = get_db().execute(
+            "SELECT * FROM spare_parts WHERE machine_id = ? ORDER BY name COLLATE NOCASE",
+            (machine_id,)).fetchall()
+        needle = query.casefold()
+        parts = [
+            p for p in rows
+            if (not needle or needle in f"{p['name']} {p['sku'] or ''}".casefold())
+            and (not low_only or is_low(p))
+        ]
+        return render_template("parts_list.html", machine=machine, parts=parts,
+                               query=query, low_only=low_only, **rights())
+
+    def part_form(part: sqlite3.Row | None, machine_id: int):
+        db = get_db()
+        values: Any = dict(part) if part else {"machine_id": machine_id, "quantity": 0,
+                                               "min_quantity": 0, "unit": "szt."}
+        if request.method == "POST":
+            values = {**values, **request.form.to_dict()}
+            new_image = None
+            try:
+                name = request.form.get("name", "").strip()
+                if not name:
+                    raise ValueError("Nazwa części jest wymagana.")
+                target = request.form.get("machine_id", type=int)
+                if not target or not db.execute("SELECT 1 FROM machines WHERE id = ?", (target,)).fetchone():
+                    raise ValueError("Wybierz maszynę.")
+                data = {
+                    "machine_id": target,
+                    "name": name,
+                    "quantity": _number(request.form.get("quantity") or 0, "Ilość na stanie"),
+                    "min_quantity": _number(request.form.get("min_quantity") or 0, "Ilość minimalna"),
+                    "unit": request.form.get("unit", "").strip() or "szt.",
+                    "unit_cost": _number(request.form.get("unit_cost"), "Koszt jednostkowy", optional=True),
+                    **{key: request.form.get(key, "").strip() or None
+                       for key in ("sku", "category", "location", "notes")},
+                }
+                upload = request.files.get("image")
+                old_image = part["image"] if part else None
+                if upload and upload.filename:
+                    new_image = save_image(upload, app.config["UPLOAD_DIR"],
+                                           app.config.get("MAX_CONTENT_LENGTH"))
+                    data["image"] = new_image
+                elif request.form.get("remove_image"):
+                    data["image"] = None
+                data["updated_at"] = _now()
+                with db:
+                    if part:
+                        assignments = ", ".join(f"{column} = ?" for column in data)
+                        db.execute(f"UPDATE spare_parts SET {assignments} WHERE id = ?",
+                                   [*data.values(), part["id"]])
+                        part_id = part["id"]
+                    else:
+                        data["created_at"] = data["updated_at"]
+                        part_id = db.execute(
+                            f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
+                            list(data.values())).lastrowid
+                if "image" in data:
+                    delete_image(app.config["UPLOAD_DIR"], old_image)
+                log("update_part" if part else "create_part",
+                    f"{'Zaktualizowano' if part else 'Dodano'} część „{name}” (stan {data['quantity']:g}).", part_id)
+                flash("Część została zapisana.", "success")
+                return redirect(url_for("parts_list", machine_id=target))
+            except ValueError as exc:
+                delete_image(app.config["UPLOAD_DIR"], new_image)
+                flash(str(exc), "error")
+        machines = db.execute(
+            "SELECT id, name, machine_type, serial_number FROM machines ORDER BY name COLLATE NOCASE").fetchall()
+        return render_template("part_form.html", part=part, values=values, machines=machines)
+
+    @app.route("/parts/new", methods=["GET", "POST"])
+    def part_new():
+        require("can_create_records")
+        return part_form(None, request.args.get("machine_id", type=int) or 0)
+
+    @app.route("/parts/<int:part_id>/edit", methods=["GET", "POST"])
+    def part_edit(part_id: int):
+        require("can_edit_records")
+        part = part_or_404(part_id)
+        return part_form(part, part["machine_id"])
+
+    @app.route("/parts/<int:part_id>/stock", methods=["POST"])
+    def part_stock(part_id: int):
+        require("can_edit_records")
+        part = part_or_404(part_id)
+        db = get_db()
+        try:
+            amount = _number(request.form.get("amount") or 1, "Ilość")
+            sign = -1 if request.form.get("direction") == "-" else 1
+            with db:
+                _change_stock(db, part_id, sign * amount)
+            log("adjust_part_stock",
+                f"Korekta stanu „{part['name']}”: {'-' if sign < 0 else '+'}{amount:g} {part['unit']}.", part_id)
+            for warning in g.pop("part_warnings", []):
+                flash(warning, "info")
+        except ValueError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("parts_list", machine_id=part["machine_id"]))
+
+    @app.route("/parts/<int:part_id>/delete", methods=["POST"])
+    def part_delete(part_id: int):
+        require("can_delete_records")
+        part = part_or_404(part_id)
+        db = get_db()
+        with db:
+            db.execute("UPDATE record_parts SET part_id = NULL WHERE part_id = ?", (part_id,))
+            db.execute("DELETE FROM spare_parts WHERE id = ?", (part_id,))
+        delete_image(app.config["UPLOAD_DIR"], part["image"])
+        log("delete_part", f"Usunięto część „{part['name']}”.", part_id)
+        flash("Część została usunięta.", "success")
+        return redirect(url_for("parts_list", machine_id=part["machine_id"]))
+
+    @app.route("/parts/<int:part_id>/image")
+    def part_image(part_id: int):
+        part = part_or_404(part_id)
+        if not part["image"]:
+            abort(404)
+        return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), part["image"])
+
+    @app.route("/api/parts")
+    def parts_api():
+        """Katalog do wyboru w rekordzie; części wskazanej maszyny na początku."""
+        key = tuple(request.args.get(k, "").strip() for k in ("machine_name", "machine_type", "serial_number"))
+        rows = get_db().execute(
+            """
+            SELECT p.id, p.name, p.sku, p.quantity, p.min_quantity, p.unit,
+                   m.name AS machine_name,
+                   (m.name = ? AND m.machine_type = ? AND m.serial_number = ?) AS own
+            FROM spare_parts p JOIN machines m ON m.id = p.machine_id
+            ORDER BY own DESC, m.name COLLATE NOCASE, p.name COLLATE NOCASE
+            """, key).fetchall()
+        return jsonify([dict(row) for row in rows])

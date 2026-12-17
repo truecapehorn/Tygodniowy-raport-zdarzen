@@ -298,6 +298,9 @@ function buildEditForm(r, isCopy = false) {
         <div class="field"><label>Przyczyna</label><textarea id="ef-cause">${esc(r.cause)}</textarea></div>
         <div class="field"><label>Spos&#243;b naprawy</label><textarea id="ef-repair">${esc(r.repair_method)}</textarea></div>
         <div class="field"><label>Wymienione cz&#281;&#347;ci</label><textarea id="ef-parts">${esc(r.replaced_parts)}</textarea></div>
+    </div>
+    <div id="ef-used-parts" class="used-parts-box"></div>
+    <div class="form-grid3 u-margin-bottom-75rem">
         <div class="field"><label>Osoby bior&#261;ce udzia&#322; w interwencji</label><input id="ef-participants" value="${esc(r.participants??'')}"></div>
     </div>
     <div class="form-grid">
@@ -399,6 +402,7 @@ async function openRecord(id) {
     document.getElementById('modal-title').innerHTML =
         `Rekord <span class="u-color-var-accent">#${r.id}</span> \u2014 ${esc(r.name)}`;
     document.getElementById('modal-view').innerHTML = buildView(r);
+    UsedParts.view(document.getElementById('modal-view'), r.used_parts);
     const copyButton = document.getElementById('modal-btn-copy');
     if (copyButton) copyButton.style.display = CAN_CREATE ? '' : 'none';
     if (scheduledButton) {
@@ -417,6 +421,10 @@ function closeModal() {
 }
 
 // ── Edit mode ───────────────────────────────────────────────────
+let usedPartsWidget = null;
+function mountUsedParts(initial) {
+    usedPartsWidget = UsedParts.mount(document.getElementById('ef-used-parts'), ['ef-machine', 'ef-mtype', 'ef-serial'], initial);
+}
 function switchToEdit() {
     copyMode = false;
     document.getElementById('modal-view').style.display = 'none';
@@ -434,6 +442,7 @@ function switchToEdit() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord);
+    mountUsedParts(currentRecord.used_parts);
     initEditMachineLookup();
     initEditAttachments();
     document.getElementById('modal-btn-save').innerHTML = '&#10004; Zapisz';
@@ -455,6 +464,7 @@ function switchToCopy() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord, true);
+    mountUsedParts([]); // kopia nie pobiera części, dopóki nie zostaną dodane
     initEditMachineLookup();
     initEditAttachments();
 }
@@ -499,6 +509,7 @@ async function saveEdit() {
         spare_parts_cost: document.getElementById('ef-sparts').value,
         service_cost:   document.getElementById('ef-service').value,
         notes:          document.getElementById('ef-notes').value,
+        used_parts:     usedPartsWidget.value(),
     };
     const btn = document.getElementById('modal-btn-save');
     btn.disabled = true; btn.textContent = 'Zapisywanie\u2026';
@@ -515,6 +526,7 @@ async function saveEdit() {
                 editFiles.forEach(f => fd.append('attachments', f));
                 await fetch(`/api/record/${copyMode ? result.id : currentRecord.id}/attachments`, { method: 'POST', body: fd });
             }
+            if (result.warnings?.length) alert(result.warnings.join('\n'));
             closeModal(); window.location.reload();
         }
         else alert(result.error || 'B\u0142\u0105d podczas zapisywania.');
@@ -539,6 +551,7 @@ async function deleteAttachment(attachmentId) {
     currentRecord.attachments = currentRecord.attachments.filter(a => a.id !== attachmentId);
     if (document.getElementById('modal-edit').style.display === 'none') {
         document.getElementById('modal-view').innerHTML = buildView(currentRecord);
+        UsedParts.view(document.getElementById('modal-view'), currentRecord.used_parts);
     } else {
         const el = document.getElementById('ef-existing-attach');
         if (el) el.outerHTML = buildExistingAttachList(currentRecord.attachments);
@@ -550,4 +563,5 @@ document.querySelectorAll('.record-row').forEach(row => {
 });
 </script>
 <script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>
+<script src="{{ url_for('static', filename='js/used_parts.js') }}"></script>
 {% endblock %}

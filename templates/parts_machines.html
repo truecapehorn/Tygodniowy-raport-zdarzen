@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Części zamienne{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-title">Części zamienne — maszyny</div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Maszyna</th><th>Typ</th><th>Numer seryjny</th><th>Rodzaj</th><th>Pozycje</th><th>Łącznie na stanie</th><th>Alert</th></tr></thead>
+            <tbody>
+            {% for m in machines %}
+                <tr>
+                    <td><a href="{{ url_for('parts_list', machine_id=m.id) }}">{{ m.name }}</a></td>
+                    <td>{{ m.machine_type }}</td><td>{{ m.serial_number }}</td><td>{{ m.machine_category or '' }}</td>
+                    <td>{{ m.positions }}</td><td>{{ '%g'|format(m.total) }}</td>
+                    <td>{% if m.low %}<span class="part-badge">⚠ poniżej minimum: {{ m.low }}</span>{% endif %}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="7">Brak maszyn w bazie.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+    document.querySelectorAll('tbody tr').forEach(row => {
+        const link = row.querySelector('a');
+        if (!link) return;
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', event => { if (event.target !== link) link.click(); });
+    });
+</script>
+{% endblock %}

@@ -76,6 +76,8 @@ from stats import (
     working_hours_between,
 )
 
+import parts
+
 UTC = timezone.utc
 
 
@@ -1820,6 +1822,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             flash("Dzień wolny został usunięty.", "success")
         return redirect(url_for("data_page", _anchor="custom-holidays"))
 
+    parts.register(app, get_db, user_has_permission, log_user_activity)
+
     @app.route("/admin/machines")
     def admin_machines():
         can_manage_machines = session.get("role") == "admin"
@@ -2136,6 +2140,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 shutil.rmtree(record_upload_dir)
 
         with db:
+            parts.delete_machine_parts(db, machine_id, current_app_uploads())
             db.execute(
                 "DELETE FROM attachments WHERE record_id IN "
                 "(SELECT id FROM repair_records WHERE machine_id = ?)",
@@ -3472,6 +3477,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             try:
                 save_record(request.form)
                 flash("Rekord został zapisany.", "success")
+                for warning in g.pop("part_warnings", []):
+                    flash(warning, "info")
                 return redirect(url_for("index"))
             except ValueError as exc:
                 flash(str(exc), "error")
@@ -3586,6 +3593,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     if f and f.filename:
                         save_attachment(record_id, f)
                 flash("Rekord został zapisany.", "success")
+                for warning in g.pop("part_warnings", []):
+                    flash(warning, "info")
                 if return_calendar_date:
                     return redirect(url_for(
                         "records_calendar",
@@ -4035,6 +4044,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             (record_id,),
         ).fetchall()
         record["attachments"] = [dict(a) for a in attachments]
+        record["used_parts"] = parts.record_parts(db, record_id)
         log_user_activity(
             "view_record",
             f"Wyświetlono rekord #{record_id}.",
@@ -4260,7 +4270,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 target_type="record",
                 target_id=record_id,
             )
-            return jsonify({"ok": True})
+            return jsonify({"ok": True, "warnings": g.get("part_warnings", [])})
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
@@ -4305,7 +4315,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             target_type="record",
             target_id=new_record_id,
         )
-        return jsonify({"ok": True, "id": new_record_id})
+        return jsonify({"ok": True, "id": new_record_id, "warnings": g.get("part_warnings", [])})
 
     @app.route("/api/record/<int:record_id>", methods=["DELETE"])
     def delete_record_api(record_id: int):
@@ -4475,6 +4485,7 @@ def init_db() -> None:
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
     ).fetchone() is None
     db.executescript(SCHEMA)
+    db.executescript(parts.SCHEMA)
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
     }
@@ -4562,6 +4573,10 @@ def init_db() -> None:
             )
             db.execute(
                 "UPDATE scheduled_events SET machine_id = ? WHERE machine_id = ?",
+                (canonical_id, int(machine["id"])),
+            )
+            db.execute(
+                "UPDATE spare_parts SET machine_id = ? WHERE machine_id = ?",
                 (canonical_id, int(machine["id"])),
             )
             db.execute("DELETE FROM machines WHERE id = ?", (int(machine["id"]),))
@@ -4956,6 +4971,7 @@ def save_record(form: dict[str, Any]) -> int:
         raise ValueError("Data wystąpienia jest wymagana.")
     repaired_at = parse_datetime(form.get("repaired_at"))
     validate_record_dates(occurrence_at, repaired_at)
+    used_parts = parts.parse_used_parts(form.get("used_parts"))
     record_year, record_week, _ = occurrence_at.isocalendar()
     machine_id = get_or_create_machine(*machine_key_from_form(form))
     downtime_hours = calculate_downtime_hours(occurrence_at, repaired_at, machine_schedule(machine_id))
@@ -5002,6 +5018,11 @@ def save_record(form: dict[str, Any]) -> int:
             datetime.now(UTC).isoformat(timespec="seconds"),
         ),
     )
+    try:
+        parts.apply_record_parts(db, int(cursor.lastrowid), machine_id, used_parts)
+    except ValueError:
+        db.rollback()
+        raise
     db.commit()
     log_user_activity(
         "create_record",
@@ -5339,7 +5360,11 @@ def trash_record_db(db: sqlite3.Connection, record_id: int, reason: str = "delet
     ).fetchall()
     summary = _record_summary(db, record, len(attachments))
     payload = json.dumps(
-        {"record": dict(record), "attachments": [dict(row) for row in attachments]},
+        {
+            "record": dict(record),
+            "attachments": [dict(row) for row in attachments],
+            "record_parts": parts.record_parts(db, record_id),
+        },
         ensure_ascii=False,
     )
     user = get_current_user()
@@ -5361,6 +5386,7 @@ def trash_record_db(db: sqlite3.Connection, record_id: int, reason: str = "delet
         ),
     )
     db.execute("DELETE FROM attachments WHERE record_id = ?", (record_id,))
+    parts.release_record_parts(db, record_id)
     db.execute("DELETE FROM repair_records WHERE id = ?", (record_id,))
     return int(cursor.lastrowid), summary
 
@@ -5479,6 +5505,11 @@ def restore_from_record_trash(trash_id: int) -> str:
                 f"INSERT INTO attachments({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
                 list(values.values()),
             )
+        try:
+            parts.restore_record_parts(db, record_id, payload.get("record_parts", []))
+        except ValueError:
+            db.rollback()
+            raise
         db.execute(
             "UPDATE record_trash SET restored_at = ?, restored_by_username = ? WHERE id = ?",
             (now, restored_by, trash_id),
@@ -5756,6 +5787,7 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
         raise ValueError("Data wystąpienia jest wymagana.")
     repaired_at = parse_datetime(data.get("repaired_at"))
     validate_record_dates(occurrence_at, repaired_at)
+    used_parts = parts.parse_used_parts(data.get("used_parts"))
     machine_id = get_or_create_machine(
         str(data.get("machine_name", "")).strip(),
         str(data.get("machine_type", "")).strip(),
@@ -5803,6 +5835,11 @@ def update_record(record_id: int, data: dict[str, Any]) -> None:
             record_id,
         ),
     )
+    try:
+        parts.apply_record_parts(db, record_id, machine_id, used_parts)
+    except ValueError:
+        db.rollback()
+        raise
     db.commit()
 
 
