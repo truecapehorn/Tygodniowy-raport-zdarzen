@@ -16,10 +16,8 @@ from typing import Any, Callable
 
 from flask import (abort, flash, g, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
-from openpyxl.drawing.image import Image as WorkbookImage
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from PIL import Image as PillowImage
 from werkzeug.utils import secure_filename
 
 SPARE_PART_EXPORT_COLUMNS = [
@@ -35,6 +33,7 @@ SPARE_PART_EXPORT_COLUMNS = [
     "Koszt jednostkowy [PLN]",
     "Lokalizacja",
     "Uwagi",
+    "Zdjęcia części",
 ]
 
 SPARE_PART_IMPORT_HEADER_ALIASES = {
@@ -430,21 +429,24 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         require_admin()
         rows = get_db().execute(
             """
-            SELECT m.name AS machine_name, m.machine_type, m.serial_number,
+            SELECT p.id, m.name AS machine_name, m.machine_type, m.serial_number,
                    p.name, p.sku, p.category, p.quantity, p.min_quantity, p.unit,
-                   p.unit_cost, p.location, p.notes, COUNT(i.id) AS image_count
+                   p.unit_cost, p.location, p.notes
             FROM spare_parts p
             JOIN machines m ON m.id = p.machine_id
-            LEFT JOIN spare_part_images i ON i.part_id = p.id
-            GROUP BY p.id
             ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
                      m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE
             """
         ).fetchall()
+        image_names: dict[int, list[str]] = {}
+        for image in get_db().execute(
+            "SELECT part_id, filename FROM spare_part_images ORDER BY part_id, id"
+        ):
+            image_names.setdefault(image["part_id"], []).append(f"parts/{image['filename']}")
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = "CZĘŚCI ZAMIENNE"
-        sheet.append([*SPARE_PART_EXPORT_COLUMNS, "Zdjęcia"])
+        sheet.append(SPARE_PART_EXPORT_COLUMNS)
         for row in rows:
             sheet.append([
                 *(row[column] for column in (
@@ -452,48 +454,13 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     "category", "quantity", "min_quantity", "unit", "unit_cost",
                     "location", "notes",
                 )),
-                row["image_count"],
+                "; ".join(image_names.get(row["id"], [])),
             ])
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
-        for column, width in enumerate((24, 24, 20, 32, 20, 20, 18, 18, 14, 24, 24, 40, 14), start=1):
+        for column, width in enumerate((24, 24, 20, 32, 20, 20, 18, 18, 14, 24, 24, 40, 48), start=1):
             sheet.column_dimensions[chr(64 + column)].width = width
 
-        photos = workbook.create_sheet("ZDJĘCIA CZĘŚCI")
-        photos.append(["Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części", "SKU / indeks", "Zdjęcie"])
-        photo_rows = get_db().execute(
-            """
-            SELECT m.name AS machine_name, m.machine_type, m.serial_number,
-                   p.name, p.sku, i.filename
-            FROM spare_part_images i
-            JOIN spare_parts p ON p.id = i.part_id
-            JOIN machines m ON m.id = p.machine_id
-            ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
-                     m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE, i.id
-            """
-        ).fetchall()
-        photo_buffers: list[io.BytesIO] = []
-        for row_number, photo in enumerate(photo_rows, start=2):
-            photos.append([
-                photo["machine_name"], photo["machine_type"], photo["serial_number"],
-                photo["name"], photo["sku"],
-            ])
-            image_path = _image_dir(app.config["UPLOAD_DIR"]) / Path(photo["filename"]).name
-            with PillowImage.open(image_path) as original:
-                original.seek(0)
-                thumbnail = original.copy()
-            thumbnail.thumbnail((160, 120))
-            image_buffer = io.BytesIO()
-            thumbnail.convert("RGBA").save(image_buffer, format="PNG")
-            image_buffer.seek(0)
-            photo_buffers.append(image_buffer)
-            image = WorkbookImage(image_buffer)
-            photos.add_image(image, f"F{row_number}")
-            photos.row_dimensions[row_number].height = 96
-        photos.freeze_panes = "A2"
-        photos.auto_filter.ref = photos.dimensions
-        for column, width in enumerate((24, 24, 20, 32, 20, 24), start=1):
-            photos.column_dimensions[chr(64 + column)].width = width
         output = io.BytesIO()
         workbook.save(output)
         output.seek(0)

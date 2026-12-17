@@ -6,7 +6,6 @@ from pathlib import Path
 
 from app import create_app, get_db, init_db, restore_from_record_trash
 from openpyxl import Workbook, load_workbook
-from PIL import Image
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 16
 
@@ -38,13 +37,6 @@ class SparePartsTests(unittest.TestCase):
 
     def part(self):
         return get_db().execute("SELECT * FROM spare_parts").fetchone()
-
-    @staticmethod
-    def png(color):
-        image = Image.new("RGB", (4, 4), color)
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        return buffer.getvalue()
 
     def record(self, used=None, **extra):
         data = {"machine_name": "Prasa", "machine_type": "P1", "serial_number": "S1",
@@ -81,7 +73,7 @@ class SparePartsTests(unittest.TestCase):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):
             self.add_part(image=(io.BytesIO(content), name))
             self.assertIsNone(self.part())
-        image = self.png("red")
+        image = PNG
         self.add_part(image=(io.BytesIO(image), "../zdj.png"))
         self.assertTrue((Path(self.app.config["UPLOAD_DIR"]) / "parts" / self.part()["image"]).is_file())
         response = self.client.get(f"/parts/{self.part()['id']}/image")
@@ -89,8 +81,8 @@ class SparePartsTests(unittest.TestCase):
         response.close()
 
     def test_multiple_part_images_are_preserved_listed_removed_and_exported(self):
-        first_image = self.png("red")
-        second_image = self.png("blue")
+        first_image = PNG
+        second_image = PNG
         response = self.client.post(
             "/parts/new",
             data={
@@ -121,7 +113,7 @@ class SparePartsTests(unittest.TestCase):
         self.assertTrue(first_path.is_file())
         self.assertTrue(second_path.is_file())
 
-        third_image = self.png("green")
+        third_image = PNG
         response = self.client.post(
             f"/parts/{part['id']}/edit",
             data={
@@ -148,14 +140,28 @@ class SparePartsTests(unittest.TestCase):
             session["role"] = "admin"
         exported = self.client.get("/admin/spare-parts/export")
         workbook = load_workbook(io.BytesIO(exported.data), data_only=True)
-        self.assertEqual(workbook["CZĘŚCI ZAMIENNE"].cell(row=2, column=13).value, 2)
-        self.assertEqual(len(workbook["ZDJĘCIA CZĘŚCI"]._images), 2)
+        self.assertEqual(workbook.sheetnames, ["CZĘŚCI ZAMIENNE"])
+        sheet = workbook.active
+        self.assertEqual(sheet.cell(row=1, column=13).value, "Zdjęcia części")
+        self.assertEqual(
+            sheet.cell(row=2, column=13).value,
+            "; ".join(f"parts/{image['filename']}" for image in get_db().execute(
+                "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id", (part["id"],)
+            )),
+        )
+        imported = self.client.post(
+            "/admin/spare-parts/import",
+            data={"file": (io.BytesIO(exported.data), "czesci_zamienne.xlsx")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn("zaktualizowano: 1", imported.get_data(as_text=True))
 
     def test_existing_single_image_field_is_migrated(self):
         filename = "legacy.png"
         image_dir = Path(self.app.config["UPLOAD_DIR"]) / "parts"
         image_dir.mkdir(parents=True, exist_ok=True)
-        (image_dir / filename).write_bytes(self.png("yellow"))
+        (image_dir / filename).write_bytes(PNG)
         db = get_db()
         db.execute(
             """
