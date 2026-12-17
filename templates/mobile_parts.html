@@ -21,7 +21,8 @@ button{margin-top:10px;background:#f2b705;color:#14232b;font-weight:700}img{max-
 <label>Kategoria<input name="category"></label><label>Lokalizacja<input name="location"></label>
 <label>Koszt netto [PLN]<input name="unit_cost" inputmode="decimal"></label>
 <label>Uwagi<textarea name="notes"></textarea></label>
-<label>Zdjęcie części<input id="photo" type="file" accept="image/*"></label>
+<label>Zdjęcie części z galerii<input id="photo" type="file" accept="image/*"></label>
+<label>Zrób zdjęcie aparatem<input id="photo-camera" type="file" accept="image/*" capture="environment"></label>
 <img id="preview" hidden alt="Podgląd"><button type="button" id="nophoto" hidden>Usuń zdjęcie</button>
 <button {% if not can_add %}disabled{% endif %}>Zapisz i dodaj kolejną</button>
 </form>

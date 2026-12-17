@@ -26,8 +26,10 @@ async function shrink(file){const b=await createImageBitmap(file), k=Math.min(1,
   return new Promise(ok=>c.toBlob(ok,'image/jpeg',.8))}
 function setPhoto(blob){photo=blob; $('#preview').hidden=$('#nophoto').hidden=!blob;
   if(blob)$('#preview').src=URL.createObjectURL(blob)}
-$('#photo').onchange=async e=>e.target.files[0]&&setPhoto(await shrink(e.target.files[0]));
-$('#nophoto').onclick=()=>{setPhoto(null); $('#photo').value=''};
+async function selectPhoto(e){if(e.target.files[0])setPhoto(await shrink(e.target.files[0]))}
+$('#photo').onchange=selectPhoto;
+$('#photo-camera').onchange=selectPhoto;
+$('#nophoto').onclick=()=>{setPhoto(null); $('#photo').value=$('#photo-camera').value=''};
 
 const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');
   s.src=src; s.onload=ok; s.onerror=no; document.head.append(s)});
@@ -63,7 +65,7 @@ f.onsubmit=async e=>{e.preventDefault();
   const item={...Object.fromEntries(new FormData(f)),photo,client_id:Date.now()+'-'+Math.random().toString(36).slice(2)};
   await store('readwrite',s=>s.put(item));
   const keep=f.machine_id.value; f.reset(); f.machine_id.value=keep;
-  setPhoto(null); $('#photo').value=$('#scan').value=''; $('#lines').replaceChildren();
+  setPhoto(null); $('#photo').value=$('#photo-camera').value=$('#scan').value=''; $('#lines').replaceChildren();
   say('Zapisano na telefonie.'); show()};
 $('#send').onclick=async()=>{if(sending)return; sending=true; let left=0;
   try{for(const it of await all()){const body=new FormData();

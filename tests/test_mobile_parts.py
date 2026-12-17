@@ -33,3 +33,8 @@ class MobilePartsTests(unittest.TestCase):
         for url in ("/mobile/parts", "/mobile/sw.js", "/mobile/manifest.webmanifest", "/mobile/api/machines"):
             with self.client.get(url) as page:
                 self.assertEqual(page.status_code, 200)
+
+    def test_photo_input_supports_gallery_and_camera(self):
+        page = self.client.get("/mobile/parts").get_data(as_text=True)
+        self.assertIn('id="photo" type="file" accept="image/*"', page)
+        self.assertIn('id="photo-camera" type="file" accept="image/*" capture="environment"', page)
