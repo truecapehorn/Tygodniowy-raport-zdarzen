@@ -59,5 +59,5 @@ if [ -n "${DISPLAY:-}" ] && command -v xdg-open &>/dev/null; then
     (sleep 2 && xdg-open "${URL}") &
 fi
 
-export FLASK_DEBUG=0
+export FLASK_DEBUG=1
 python app.py
