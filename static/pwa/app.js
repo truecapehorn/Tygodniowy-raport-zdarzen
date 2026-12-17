@@ -47,13 +47,32 @@ function chip(text){const row=document.createElement('div'), s=document.createEl
     b.type='button'; b.textContent=label; b.onclick=()=>assign(field,text); row.append(b)}
   $('#lines').append(row)}
 $('#scan').onchange=async e=>{const file=e.target.files[0]; if(!file)return;
-  $('#lines').replaceChildren(); say('Rozpoznaję…');
-  try{const code=await barcode(file); if(code){chip(code); if(!f.sku.value)f.sku.value=code}}catch{}
-  try{await load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const {data}=await Tesseract.recognize(file,'pol+eng');
-    data.text.split('\n').map(s=>s.trim()).filter(s=>s.length>2).forEach(chip);
-    say('Przypisz tekst do pola i sprawdź wynik.')}
-  catch{say('OCR niedostępny (wymaga internetu).')}};
+  $('#lines').replaceChildren(); say('Sprawdzam kod kreskowy…');
+  let code;
+  try{code=await barcode(file); if(code){chip(code); if(!f.sku.value)f.sku.value=code}}
+  catch(error){console.warn('Nie udało się odczytać kodu kreskowego; przechodzę do OCR.',error)}
+  try{
+    say('Ładuję moduł OCR…');
+    await load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const {data}=await Tesseract.recognize(file,'pol+eng',{logger:({status,progress})=>{
+      const percent=Number.isFinite(progress)?` ${Math.round(progress*100)}%`:'';
+      say(`${status==='recognizing text'?'Rozpoznaję tekst…':
+        status==='loading language traineddata'?'Pobieram dane językowe OCR…':'Przygotowuję OCR…'}${percent}`);
+    }});
+    const lines=data.lines
+      .filter(line=>line.confidence>=45&&line.text.trim().length>2)
+      .map(line=>line.text.trim());
+    if(!lines.length){
+      say(code?'Kod kreskowy odczytany, ale tekst z etykiety jest nieczytelny.':
+        'Nie udało się odczytać tekstu. Zrób wyraźniejsze zdjęcie etykiety z bliska.');
+      return;
+    }
+    lines.forEach(chip);
+    say('Rozpoznano tekst. Wybierz, co przypisać do nazwy lub SKU.');
+  }catch(error){
+    console.error('Rozpoznawanie OCR nie powiodło się.',error);
+    say('OCR nie jest dostępny. Sprawdź połączenie z internetem i spróbuj ponownie.');
+  }};
 
 async function show(){const items=await all();
   $('#queue').replaceChildren(...items.map(it=>{const d=document.createElement('div'), b=document.createElement('button');
