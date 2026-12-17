@@ -1453,9 +1453,23 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 
 /* Części zamienne */
 .parts-machine-table tbody a { text-decoration: none; }
+.part-form-row { display: grid; gap: .75rem; margin-bottom: .75rem; }
+.part-form-machine { grid-template-columns: minmax(0, 1fr); }
+.part-form-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.part-form-stock { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.part-form .field label { color: var(--text); }
 .part-form .field > input:not([type="file"]),
 .part-form .field > select,
 .part-form .field > textarea { background: var(--bg-card-alt); }
+.part-form-description textarea { min-height: 78px; }
+@media (max-width: 900px) {
+    .part-form-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .part-form-stock { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+    .part-form-details,
+    .part-form-stock { grid-template-columns: minmax(0, 1fr); }
+}
 .used-part-row { display: flex; gap: .5rem; margin-bottom: .4rem; align-items: center; }
 .used-part-row select, .used-part-row input[type="text"] { flex: 1; min-width: 0; }
 .used-part-row input[type="number"] { width: 7rem; }

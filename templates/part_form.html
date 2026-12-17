@@ -7,30 +7,34 @@
 <div class="card">
     <div class="card-title">{{ 'Edycja części' if part else 'Nowa część zamienna' }}</div>
     <form method="post" enctype="multipart/form-data" autocomplete="off" class="part-form">
-        <div class="form-grid">
+        <div class="part-form-row part-form-machine">
             <div class="field"><label for="machine_id">Maszyna *</label>
                 <select id="machine_id" name="machine_id" required>
                     <option value="">— wybierz —</option>
                     {% for m in machines %}<option value="{{ m.id }}" {% if values.get('machine_id')|string == m.id|string %}selected{% endif %}>{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</option>{% endfor %}
                 </select>
             </div>
+        </div>
+        <div class="part-form-row part-form-details">
             {{ field('name', 'Nazwa części *', extra='required autocomplete="off"') }}
             {{ field('sku', 'Numer katalogowy / SKU') }}
             {{ field('category', 'Kategoria / typ', extra='list="part-categories"') }}
-            {{ field('quantity', 'Ilość na stanie *', 'number', 'min="0" step="any" required') }}
-            {{ field('min_quantity', 'Ilość minimalna *', 'number', 'min="0" step="any" required') }}
-            {{ field('unit', 'Jednostka', extra='list="part-units"') }}
-            {{ field('unit_cost', 'Koszt jedn. netto [PLN]', 'number', 'min="0" step="0.01"') }}
-            {{ field('location', 'Lokalizacja / półka / szafa') }}
             <div class="field"><label for="image">Zdjęcie części</label>
                 <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
                 <img id="image-preview" class="part-thumb" alt="Podgląd zdjęcia" {% if part and part.image %}src="{{ url_for('part_image', part_id=part.id) }}"{% else %}hidden{% endif %}>
                 {% if part and part.image %}<label><input type="checkbox" name="remove_image" value="1"> Usuń zdjęcie</label>{% endif %}
             </div>
         </div>
+        <div class="part-form-row part-form-stock">
+            {{ field('quantity', 'Ilość na stanie *', 'number', 'min="0" step="any" required') }}
+            {{ field('min_quantity', 'Ilość minimalna *', 'number', 'min="0" step="any" required') }}
+            {{ field('unit', 'Jednostka', extra='list="part-units"') }}
+            {{ field('unit_cost', 'Koszt jedn. netto [PLN]', 'number', 'min="0" step="0.01"') }}
+            {{ field('location', 'Lokalizacja / półka / szafa') }}
+        </div>
         <datalist id="part-categories"><option value="elektryka"><option value="mechanika"><option value="pneumatyka"><option value="hydraulika"><option value="eksploatacyjne"></datalist>
         <datalist id="part-units"><option value="szt."><option value="kpl."><option value="m"><option value="kg"><option value="l"></datalist>
-        <div class="field"><label for="notes">Uwagi / opis</label><textarea id="notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
+        <div class="field part-form-description"><label for="notes">Uwagi / opis</label><textarea id="notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
         <div class="part-toolbar">
             <button class="btn btn-outline btn-primary" type="submit">✔ Zapisz</button>
             <a class="btn btn-outline" href="{{ url_for('parts_list', machine_id=values.get('machine_id')|int) if values.get('machine_id')|int else url_for('parts_machines') }}">Anuluj</a>
