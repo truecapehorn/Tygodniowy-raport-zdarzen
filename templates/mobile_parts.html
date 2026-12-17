@@ -18,7 +18,9 @@ button{margin-top:10px;background:#f2b705;color:#14232b;font-weight:700}img{max-
 <div class="row"><label>Ilość *<input name="quantity" inputmode="decimal" required></label>
 <label>Minimum *<input name="min_quantity" inputmode="decimal" required></label>
 <label>Jedn.<input name="unit" value="szt."></label></div>
-<label>Kategoria<input name="category"></label><label>Lokalizacja<input name="location"></label>
+<label>Kategoria<input name="category" list="part-categories"></label>
+<datalist id="part-categories"><option value="elektryka"><option value="mechanika"><option value="pneumatyka"><option value="hydraulika"><option value="eksploatacyjne"></datalist>
+<label>Lokalizacja<input name="location"></label>
 <label>Koszt netto [PLN]<input name="unit_cost" inputmode="decimal"></label>
 <label>Uwagi<textarea name="notes"></textarea></label>
 <label>Zdjęcie części z galerii<input id="photo" type="file" accept="image/*"></label>

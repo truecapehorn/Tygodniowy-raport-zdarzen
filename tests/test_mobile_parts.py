@@ -38,3 +38,9 @@ class MobilePartsTests(unittest.TestCase):
         page = self.client.get("/mobile/parts").get_data(as_text=True)
         self.assertIn('id="photo" type="file" accept="image/*"', page)
         self.assertIn('id="photo-camera" type="file" accept="image/*" capture="environment"', page)
+
+    def test_category_input_offers_standard_category_suggestions(self):
+        page = self.client.get("/mobile/parts").get_data(as_text=True)
+        self.assertIn('name="category" list="part-categories"', page)
+        for category in ("elektryka", "mechanika", "pneumatyka", "hydraulika", "eksploatacyjne"):
+            self.assertIn(f'<option value="{category}">', page)
