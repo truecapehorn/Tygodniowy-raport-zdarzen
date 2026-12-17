@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app import create_app, get_db, init_db, restore_from_record_trash
 from openpyxl import Workbook, load_workbook
+from PIL import Image
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 16
 
@@ -38,6 +39,13 @@ class SparePartsTests(unittest.TestCase):
     def part(self):
         return get_db().execute("SELECT * FROM spare_parts").fetchone()
 
+    @staticmethod
+    def png(color):
+        image = Image.new("RGB", (4, 4), color)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
     def record(self, used=None, **extra):
         data = {"machine_name": "Prasa", "machine_type": "P1", "serial_number": "S1",
                 "occurrence_at": "01-12-2026 08:00", "event_type": "Awaria", "description": "test", **extra}
@@ -65,19 +73,105 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         self.assertGreater(page.index('id="part-image-zone"'), page.index('id="notes"'))
-        self.assertIn('id="image" name="image" type="file" accept="image/*"', page)
-        self.assertIn("event.dataTransfer.files[0]", page)
-        self.assertIn("event.clipboardData?.files[0]", page)
+        self.assertIn('id="images" name="images" type="file" accept="image/*" multiple', page)
+        self.assertIn("Array.from(event.dataTransfer.files)", page)
+        self.assertIn("event.clipboardData?.files", page)
 
     def test_image_validation(self):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):
             self.add_part(image=(io.BytesIO(content), name))
             self.assertIsNone(self.part())
-        self.add_part(image=(io.BytesIO(PNG), "../zdj.png"))
+        image = self.png("red")
+        self.add_part(image=(io.BytesIO(image), "../zdj.png"))
         self.assertTrue((Path(self.app.config["UPLOAD_DIR"]) / "parts" / self.part()["image"]).is_file())
         response = self.client.get(f"/parts/{self.part()['id']}/image")
-        self.assertEqual(response.data, PNG)
+        self.assertEqual(response.data, image)
         response.close()
+
+    def test_multiple_part_images_are_preserved_listed_removed_and_exported(self):
+        first_image = self.png("red")
+        second_image = self.png("blue")
+        response = self.client.post(
+            "/parts/new",
+            data={
+                "machine_id": str(self.machine),
+                "name": "Czujnik",
+                "quantity": "2",
+                "min_quantity": "1",
+                "images": [
+                    (io.BytesIO(first_image), "pierwsze.png"),
+                    (io.BytesIO(second_image), "drugie.png"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        part = self.part()
+        images = get_db().execute(
+            "SELECT id, filename FROM spare_part_images WHERE part_id = ? ORDER BY id",
+            (part["id"],),
+        ).fetchall()
+        self.assertEqual(len(images), 2)
+        self.assertEqual(part["image"], images[0]["filename"])
+
+        page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
+        self.assertEqual(page.count("/image/"), 4)
+        first_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / images[0]["filename"]
+        second_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / images[1]["filename"]
+        self.assertTrue(first_path.is_file())
+        self.assertTrue(second_path.is_file())
+
+        third_image = self.png("green")
+        response = self.client.post(
+            f"/parts/{part['id']}/edit",
+            data={
+                "machine_id": str(self.machine),
+                "name": "Czujnik",
+                "quantity": "2",
+                "min_quantity": "1",
+                "remove_images": str(images[0]["id"]),
+                "images": [(io.BytesIO(third_image), "trzecie.png")],
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(first_path.exists())
+        self.assertEqual(
+            get_db().execute(
+                "SELECT COUNT(*) FROM spare_part_images WHERE part_id = ?", (part["id"],)
+            ).fetchone()[0],
+            2,
+        )
+
+        with self.client.session_transaction() as session:
+            session["logged_in"] = True
+            session["role"] = "admin"
+        exported = self.client.get("/admin/spare-parts/export")
+        workbook = load_workbook(io.BytesIO(exported.data), data_only=True)
+        self.assertEqual(workbook["CZĘŚCI ZAMIENNE"].cell(row=2, column=13).value, 2)
+        self.assertEqual(len(workbook["ZDJĘCIA CZĘŚCI"]._images), 2)
+
+    def test_existing_single_image_field_is_migrated(self):
+        filename = "legacy.png"
+        image_dir = Path(self.app.config["UPLOAD_DIR"]) / "parts"
+        image_dir.mkdir(parents=True, exist_ok=True)
+        (image_dir / filename).write_bytes(self.png("yellow"))
+        db = get_db()
+        db.execute(
+            """
+            INSERT INTO spare_parts(machine_id, name, image, created_at, updated_at)
+            VALUES (?, ?, ?, 'now', 'now')
+            """,
+            (self.machine, "Legacy", filename),
+        )
+        db.commit()
+
+        init_db()
+
+        row = get_db().execute(
+            "SELECT filename FROM spare_part_images WHERE filename = ?", (filename,)
+        ).fetchone()
+        self.assertIsNotNone(row)
 
     def test_usage_edit_delete_and_restore(self):
         self.add_part()

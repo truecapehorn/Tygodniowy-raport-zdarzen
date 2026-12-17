@@ -16,8 +16,10 @@ from typing import Any, Callable
 
 from flask import (abort, flash, g, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
+from openpyxl.drawing.image import Image as WorkbookImage
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from PIL import Image as PillowImage
 from werkzeug.utils import secure_filename
 
 SPARE_PART_EXPORT_COLUMNS = [
@@ -77,6 +79,13 @@ CREATE TABLE IF NOT EXISTS spare_parts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS spare_part_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    part_id INTEGER NOT NULL,
+    filename TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(part_id) REFERENCES spare_parts(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS record_parts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id INTEGER NOT NULL,
@@ -86,6 +95,7 @@ CREATE TABLE IF NOT EXISTS record_parts (
     quantity REAL NOT NULL CHECK (quantity > 0)
 );
 CREATE INDEX IF NOT EXISTS ix_spare_parts_machine ON spare_parts(machine_id);
+CREATE INDEX IF NOT EXISTS ix_spare_part_images_part ON spare_part_images(part_id);
 CREATE INDEX IF NOT EXISTS ix_record_parts_record ON record_parts(record_id);
 """
 
@@ -113,6 +123,17 @@ def _number(value: Any, label: str, optional: bool = False) -> float | None:
 
 def is_low(part: Any) -> bool:
     return part["quantity"] <= part["min_quantity"]
+
+
+def migrate_legacy_images(db: sqlite3.Connection) -> None:
+    """Move the legacy single-image field into the part image collection."""
+    for row in db.execute(
+        "SELECT id, image FROM spare_parts WHERE image IS NOT NULL AND trim(image) != ''"
+    ):
+        db.execute(
+            "INSERT OR IGNORE INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
+            (row["id"], row["image"], _now()),
+        )
 
 
 def _header_key(value: Any) -> str:
@@ -335,6 +356,13 @@ def save_image(file_storage: Any, upload_dir: str, max_bytes: int | None) -> str
     return name
 
 
+def image_rows(db: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
+    return db.execute(
+        "SELECT id, filename FROM spare_part_images WHERE part_id = ? ORDER BY id",
+        (part_id,),
+    ).fetchall()
+
+
 def delete_image(upload_dir: str, name: str | None) -> None:
     if name:
         (_image_dir(upload_dir) / Path(name).name).unlink(missing_ok=True)
@@ -349,8 +377,19 @@ def delete_machine_parts(db: sqlite3.Connection, machine_id: int, upload_dir: st
     db.execute(
         "UPDATE record_parts SET part_id = NULL WHERE part_id IN (SELECT id FROM spare_parts WHERE machine_id = ?)",
         (machine_id,))
+    for row in db.execute(
+        "SELECT i.filename FROM spare_part_images i "
+        "JOIN spare_parts p ON p.id = i.part_id WHERE p.machine_id = ?",
+        (machine_id,),
+    ).fetchall():
+        delete_image(upload_dir, row["filename"])
     for row in db.execute("SELECT image FROM spare_parts WHERE machine_id = ?", (machine_id,)).fetchall():
         delete_image(upload_dir, row["image"])
+    db.execute(
+        "DELETE FROM spare_part_images WHERE part_id IN "
+        "(SELECT id FROM spare_parts WHERE machine_id = ?)",
+        (machine_id,),
+    )
     db.execute("DELETE FROM spare_parts WHERE machine_id = ?", (machine_id,))
 
 
@@ -393,9 +432,11 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             """
             SELECT m.name AS machine_name, m.machine_type, m.serial_number,
                    p.name, p.sku, p.category, p.quantity, p.min_quantity, p.unit,
-                   p.unit_cost, p.location, p.notes
+                   p.unit_cost, p.location, p.notes, COUNT(i.id) AS image_count
             FROM spare_parts p
             JOIN machines m ON m.id = p.machine_id
+            LEFT JOIN spare_part_images i ON i.part_id = p.id
+            GROUP BY p.id
             ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
                      m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE
             """
@@ -403,17 +444,56 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = "CZĘŚCI ZAMIENNE"
-        sheet.append(SPARE_PART_EXPORT_COLUMNS)
+        sheet.append([*SPARE_PART_EXPORT_COLUMNS, "Zdjęcia"])
         for row in rows:
-            sheet.append([row[column] for column in (
-                "machine_name", "machine_type", "serial_number", "name", "sku",
-                "category", "quantity", "min_quantity", "unit", "unit_cost",
-                "location", "notes",
-            )])
+            sheet.append([
+                *(row[column] for column in (
+                    "machine_name", "machine_type", "serial_number", "name", "sku",
+                    "category", "quantity", "min_quantity", "unit", "unit_cost",
+                    "location", "notes",
+                )),
+                row["image_count"],
+            ])
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = sheet.dimensions
-        for column, width in enumerate((24, 24, 20, 32, 20, 20, 18, 18, 14, 24, 24, 40), start=1):
+        for column, width in enumerate((24, 24, 20, 32, 20, 20, 18, 18, 14, 24, 24, 40, 14), start=1):
             sheet.column_dimensions[chr(64 + column)].width = width
+
+        photos = workbook.create_sheet("ZDJĘCIA CZĘŚCI")
+        photos.append(["Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części", "SKU / indeks", "Zdjęcie"])
+        photo_rows = get_db().execute(
+            """
+            SELECT m.name AS machine_name, m.machine_type, m.serial_number,
+                   p.name, p.sku, i.filename
+            FROM spare_part_images i
+            JOIN spare_parts p ON p.id = i.part_id
+            JOIN machines m ON m.id = p.machine_id
+            ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
+                     m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE, i.id
+            """
+        ).fetchall()
+        photo_buffers: list[io.BytesIO] = []
+        for row_number, photo in enumerate(photo_rows, start=2):
+            photos.append([
+                photo["machine_name"], photo["machine_type"], photo["serial_number"],
+                photo["name"], photo["sku"],
+            ])
+            image_path = _image_dir(app.config["UPLOAD_DIR"]) / Path(photo["filename"]).name
+            with PillowImage.open(image_path) as original:
+                original.seek(0)
+                thumbnail = original.copy()
+            thumbnail.thumbnail((160, 120))
+            image_buffer = io.BytesIO()
+            thumbnail.convert("RGBA").save(image_buffer, format="PNG")
+            image_buffer.seek(0)
+            photo_buffers.append(image_buffer)
+            image = WorkbookImage(image_buffer)
+            photos.add_image(image, f"F{row_number}")
+            photos.row_dimensions[row_number].height = 96
+        photos.freeze_panes = "A2"
+        photos.auto_filter.ref = photos.dimensions
+        for column, width in enumerate((24, 24, 20, 32, 20, 24), start=1):
+            photos.column_dimensions[chr(64 + column)].width = width
         output = io.BytesIO()
         workbook.save(output)
         output.seek(0)
@@ -583,11 +663,20 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         rows = get_db().execute(
             "SELECT * FROM spare_parts WHERE machine_id = ? ORDER BY name COLLATE NOCASE",
             (machine_id,)).fetchall()
+        images_by_part: dict[int, list[sqlite3.Row]] = {}
+        if rows:
+            placeholders = ", ".join("?" for _ in rows)
+            for image in get_db().execute(
+                f"SELECT id, part_id FROM spare_part_images WHERE part_id IN ({placeholders}) ORDER BY id",
+                [row["id"] for row in rows],
+            ):
+                images_by_part.setdefault(image["part_id"], []).append(image)
         needle = query.casefold()
         parts = [
-            p for p in rows
-            if (not needle or needle in f"{p['name']} {p['sku'] or ''}".casefold())
-            and (not low_only or is_low(p))
+            {**dict(part), "images": images_by_part.get(part["id"], [])}
+            for part in rows
+            if (not needle or needle in f"{part['name']} {part['sku'] or ''}".casefold())
+            and (not low_only or is_low(part))
         ]
         return render_template("parts_list.html", machine=machine, parts=parts,
                                query=query, low_only=low_only, **rights())
@@ -598,7 +687,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                                                "min_quantity": 0, "unit": "szt."}
         if request.method == "POST":
             values = {**values, **request.form.to_dict()}
-            new_image = None
+            new_images: list[str] = []
             try:
                 name = request.form.get("name", "").strip()
                 if not name:
@@ -606,6 +695,12 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 target = request.form.get("machine_id", type=int)
                 if not target or not db.execute("SELECT 1 FROM machines WHERE id = ?", (target,)).fetchone():
                     raise ValueError("Wybierz maszynę.")
+                remove_ids: set[int] = set()
+                for raw_id in request.form.getlist("remove_images"):
+                    try:
+                        remove_ids.add(int(raw_id))
+                    except ValueError:
+                        raise ValueError("Nieprawidłowe zdjęcie do usunięcia.") from None
                 data = {
                     "machine_id": target,
                     "name": name,
@@ -616,14 +711,20 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     **{key: request.form.get(key, "").strip() or None
                        for key in ("sku", "category", "location", "notes")},
                 }
-                upload = request.files.get("image")
-                old_image = part["image"] if part else None
-                if upload and upload.filename:
-                    new_image = save_image(upload, app.config["UPLOAD_DIR"],
-                                           app.config.get("MAX_CONTENT_LENGTH"))
-                    data["image"] = new_image
-                elif request.form.get("remove_image"):
-                    data["image"] = None
+                uploads = [
+                    upload for upload in request.files.getlist("images")
+                    if upload and upload.filename
+                ]
+                if not uploads:
+                    uploads = [
+                        upload for upload in request.files.getlist("image")
+                        if upload and upload.filename
+                    ]
+                for upload in uploads:
+                    new_images.append(save_image(
+                        upload, app.config["UPLOAD_DIR"], app.config.get("MAX_CONTENT_LENGTH")
+                    ))
+                remove_all = bool(request.form.get("remove_image")) and not uploads
                 data["updated_at"] = _now()
                 with db:
                     if part:
@@ -636,18 +737,43 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                         part_id = db.execute(
                             f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                             list(data.values())).lastrowid
-                if "image" in data:
-                    delete_image(app.config["UPLOAD_DIR"], old_image)
+                    current_images = image_rows(db, part_id)
+                    removed_images = [
+                        image for image in current_images
+                        if remove_all or image["id"] in remove_ids
+                    ]
+                    for image in removed_images:
+                        db.execute(
+                            "DELETE FROM spare_part_images WHERE id = ? AND part_id = ?",
+                            (image["id"], part_id),
+                        )
+                    for filename in new_images:
+                        db.execute(
+                            "INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
+                            (part_id, filename, data["updated_at"]),
+                        )
+                    first_image = db.execute(
+                        "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id LIMIT 1",
+                        (part_id,),
+                    ).fetchone()
+                    db.execute(
+                        "UPDATE spare_parts SET image = ? WHERE id = ?",
+                        (first_image["filename"] if first_image else None, part_id),
+                    )
+                for image in removed_images:
+                    delete_image(app.config["UPLOAD_DIR"], image["filename"])
                 log("update_part" if part else "create_part",
                     f"{'Zaktualizowano' if part else 'Dodano'} część „{name}” (stan {data['quantity']:g}).", part_id)
                 flash("Część została zapisana.", "success")
                 return redirect(url_for("parts_list", machine_id=target))
             except ValueError as exc:
-                delete_image(app.config["UPLOAD_DIR"], new_image)
+                for filename in new_images:
+                    delete_image(app.config["UPLOAD_DIR"], filename)
                 flash(str(exc), "error")
         machines = db.execute(
             "SELECT id, name, machine_type, serial_number FROM machines ORDER BY name COLLATE NOCASE").fetchall()
-        return render_template("part_form.html", part=part, values=values, machines=machines)
+        images = image_rows(db, part["id"]) if part else []
+        return render_template("part_form.html", part=part, values=values, machines=machines, images=images)
 
     @app.route("/parts/new", methods=["GET", "POST"])
     def part_new():
@@ -683,9 +809,13 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         require("can_delete_records")
         part = part_or_404(part_id)
         db = get_db()
+        images = image_rows(db, part_id)
         with db:
             db.execute("UPDATE record_parts SET part_id = NULL WHERE part_id = ?", (part_id,))
+            db.execute("DELETE FROM spare_part_images WHERE part_id = ?", (part_id,))
             db.execute("DELETE FROM spare_parts WHERE id = ?", (part_id,))
+        for image in images:
+            delete_image(app.config["UPLOAD_DIR"], image["filename"])
         delete_image(app.config["UPLOAD_DIR"], part["image"])
         log("delete_part", f"Usunięto część „{part['name']}”.", part_id)
         flash("Część została usunięta.", "success")
@@ -694,9 +824,24 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
     @app.route("/parts/<int:part_id>/image")
     def part_image(part_id: int):
         part = part_or_404(part_id)
-        if not part["image"]:
+        first_image = get_db().execute(
+            "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id LIMIT 1",
+            (part_id,),
+        ).fetchone()
+        filename = first_image["filename"] if first_image else part["image"]
+        if not filename:
             abort(404)
-        return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), part["image"])
+        return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), filename)
+
+    @app.route("/parts/<int:part_id>/image/<int:image_id>")
+    def part_image_by_id(part_id: int, image_id: int):
+        image = get_db().execute(
+            "SELECT filename FROM spare_part_images WHERE id = ? AND part_id = ?",
+            (image_id, part_id),
+        ).fetchone()
+        if image is None:
+            abort(404)
+        return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), image["filename"])
 
     @app.route("/api/parts")
     def parts_api():

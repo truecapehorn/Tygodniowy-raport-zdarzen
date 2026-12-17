@@ -18,7 +18,7 @@
             <tbody>
             {% for p in parts %}
                 <tr>
-                    <td>{% if p.image %}<a href="{{ url_for('part_image', part_id=p.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image', part_id=p.id) }}" alt="{{ p.name }}"></a>{% endif %}</td>
+                    <td>{% for image in p.images %}<a href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>{% endfor %}</td>
                     <td>{{ p.name }}{% if p.category %}<br><span class="text-muted text-sm">{{ p.category }}</span>{% endif %}</td>
                     <td>{{ p.sku or '' }}</td>
                     <td>{{ '%g'|format(p.quantity) }} {{ p.unit }}</td>

@@ -4486,6 +4486,7 @@ def init_db() -> None:
     ).fetchone() is None
     db.executescript(SCHEMA)
     db.executescript(parts.SCHEMA)
+    parts.migrate_legacy_images(db)
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
     }
