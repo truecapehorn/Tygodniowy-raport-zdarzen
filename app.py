@@ -77,6 +77,7 @@ from stats import (
 )
 
 import parts
+import pwa
 
 UTC = timezone.utc
 
@@ -1823,6 +1824,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         return redirect(url_for("data_page", _anchor="custom-holidays"))
 
     parts.register(app, get_db, user_has_permission, log_user_activity)
+    pwa.register(app, get_db, user_has_permission, log_user_activity)
 
     @app.route("/admin/machines")
     def admin_machines():

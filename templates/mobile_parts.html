@@ -1,0 +1,30 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Części zamienne</title><meta name="theme-color" content="#14232b">
+<link rel="manifest" href="/mobile/manifest.webmanifest" crossorigin="use-credentials">
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{font:17px system-ui;margin:0 auto;padding:12px;max-width:560px}
+label{display:block;margin-top:10px}input,select,textarea,button{width:100%;font:inherit;padding:12px;border-radius:8px;border:1px solid #8888}
+button{margin-top:10px;background:#f2b705;color:#14232b;font-weight:700}img{max-width:160px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}.row span{flex:3;overflow-wrap:anywhere}
+</style></head><body>
+<h1>Nowa część</h1><a href="/parts">Wróć do CMMS</a><p id="msg" role="status"></p>
+<form id="f">
+<label>Szukaj maszyny<input id="q" type="search" placeholder="nazwa, model, numer"></label>
+<label>Maszyna *<select name="machine_id" required></select></label>
+<label>Skanuj naklejkę lub kod<input id="scan" type="file" accept="image/*" capture="environment"></label>
+<div id="lines"></div>
+<label>Nazwa części *<input name="name" required></label>
+<label>SKU / indeks<input name="sku"></label>
+<div class="row"><label>Ilość *<input name="quantity" inputmode="decimal" required></label>
+<label>Minimum *<input name="min_quantity" inputmode="decimal" required></label>
+<label>Jedn.<input name="unit" value="szt."></label></div>
+<label>Kategoria<input name="category"></label><label>Lokalizacja<input name="location"></label>
+<label>Koszt netto [PLN]<input name="unit_cost" inputmode="decimal"></label>
+<label>Uwagi<textarea name="notes"></textarea></label>
+<label>Zdjęcie części<input id="photo" type="file" accept="image/*"></label>
+<img id="preview" hidden alt="Podgląd"><button type="button" id="nophoto" hidden>Usuń zdjęcie</button>
+<button {% if not can_add %}disabled{% endif %}>Zapisz i dodaj kolejną</button>
+</form>
+<h2>Do wysłania</h2><div id="queue"></div>
+<button id="send">Wyślij do CMMS</button><button id="xlsx">Pobierz Excel</button>
+<script src="/static/pwa/app.js"></script></body></html>

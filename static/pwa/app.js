@@ -1,0 +1,83 @@
+const $=s=>document.querySelector(s), f=$('#f'), say=t=>$('#msg').textContent=t;
+let machines=[], photo=null, sending=false;
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile/sw.js');
+
+const db=new Promise((ok,no)=>{const r=indexedDB.open('parts',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('q',{keyPath:'client_id'});
+  r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error)});
+async function store(mode,fn){const t=(await db).transaction('q',mode), r=fn(t.objectStore('q'));
+  return new Promise((ok,no)=>{t.oncomplete=()=>ok(r.result); t.onabort=()=>no(t.error)})}
+const all=()=>store('readonly',s=>s.getAll());
+
+function options(){const q=$('#q').value.toLowerCase(), sel=f.machine_id, old=sel.value;
+  sel.replaceChildren(new Option('– wybierz –',''),...machines
+    .map(m=>new Option([m.name,m.machine_type,m.serial_number].join(' | '),m.id))
+    .filter(o=>o.text.toLowerCase().includes(q)||o.value===old));
+  sel.value=old}
+async function loadMachines(){
+  try{const r=await fetch('/mobile/api/machines'); if(r.redirected||!r.ok)throw 0;
+    localStorage.machines=await r.text()}catch{say('Tryb offline: używam zapisanej listy maszyn.')}
+  machines=JSON.parse(localStorage.machines||'[]'); options()}
+$('#q').oninput=options;
+
+async function shrink(file){const b=await createImageBitmap(file), k=Math.min(1,1280/Math.max(b.width,b.height));
+  const c=document.createElement('canvas'); c.width=b.width*k; c.height=b.height*k;
+  c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+  return new Promise(ok=>c.toBlob(ok,'image/jpeg',.8))}
+function setPhoto(blob){photo=blob; $('#preview').hidden=$('#nophoto').hidden=!blob;
+  if(blob)$('#preview').src=URL.createObjectURL(blob)}
+$('#photo').onchange=async e=>e.target.files[0]&&setPhoto(await shrink(e.target.files[0]));
+$('#nophoto').onclick=()=>{setPhoto(null); $('#photo').value=''};
+
+const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');
+  s.src=src; s.onload=ok; s.onerror=no; document.head.append(s)});
+async function barcode(file){
+  if('BarcodeDetector' in window){const r=await new BarcodeDetector().detect(await createImageBitmap(file));
+    return r[0]?.rawValue}
+  await load('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
+  const d=document.body.appendChild(document.createElement('div')); d.id='reader'; d.hidden=true;
+  try{return await new Html5Qrcode('reader').scanFile(file,false)}catch{}finally{d.remove()}}
+function assign(field,text){const i=f[field];
+  if(!i.value||confirm(`Zastąpić „${i.value}” tekstem „${text}”?`))i.value=text}
+function chip(text){const row=document.createElement('div'), s=document.createElement('span');
+  row.className='row'; s.textContent=text; row.append(s);
+  for(const [label,field] of [['Nazwa','name'],['SKU','sku']]){const b=document.createElement('button');
+    b.type='button'; b.textContent=label; b.onclick=()=>assign(field,text); row.append(b)}
+  $('#lines').append(row)}
+$('#scan').onchange=async e=>{const file=e.target.files[0]; if(!file)return;
+  $('#lines').replaceChildren(); say('Rozpoznaję…');
+  try{const code=await barcode(file); if(code){chip(code); if(!f.sku.value)f.sku.value=code}}catch{}
+  try{await load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const {data}=await Tesseract.recognize(file,'pol+eng');
+    data.text.split('\n').map(s=>s.trim()).filter(s=>s.length>2).forEach(chip);
+    say('Przypisz tekst do pola i sprawdź wynik.')}
+  catch{say('OCR niedostępny (wymaga internetu).')}};
+
+async function show(){const items=await all();
+  $('#queue').replaceChildren(...items.map(it=>{const d=document.createElement('div'), b=document.createElement('button');
+    d.className='row'; const s=document.createElement('span');
+    s.textContent=`${it.name} × ${it.quantity} ${it.error||''}`;
+    b.textContent='Usuń'; b.onclick=async()=>{if(confirm('Usunąć pozycję?')){await store('readwrite',q=>q.delete(it.client_id)); show()}};
+    d.append(s,b); return d}))}
+f.onsubmit=async e=>{e.preventDefault();
+  const item={...Object.fromEntries(new FormData(f)),photo,client_id:Date.now()+'-'+Math.random().toString(36).slice(2)};
+  await store('readwrite',s=>s.put(item));
+  const keep=f.machine_id.value; f.reset(); f.machine_id.value=keep;
+  setPhoto(null); $('#photo').value=$('#scan').value=''; $('#lines').replaceChildren();
+  say('Zapisano na telefonie.'); show()};
+$('#send').onclick=async()=>{if(sending)return; sending=true; let left=0;
+  try{for(const it of await all()){const body=new FormData();
+    for(const [k,v] of Object.entries(it)) if(k!=='photo'&&k!=='error')body.append(k,v);
+    if(it.photo)body.append('photo',it.photo,'foto.jpg');
+    const r=await fetch('/mobile/api/parts',{method:'POST',headers:{'X-PWA':'1'},body});
+    if(r.redirected)throw new Error('Zaloguj się ponownie.');
+    if(r.ok)await store('readwrite',s=>s.delete(it.client_id));
+    else{left++; it.error=(await r.json().catch(()=>({}))).error||'Błąd '+r.status; await store('readwrite',s=>s.put(it))}}
+    say(left?`Nie wysłano: ${left}.`:'Wysłano.')}
+  catch(err){say(err.message||'Brak połączenia.')} sending=false; show()};
+$('#xlsx').onclick=async()=>{const items=(await all()).map(({photo,...x})=>x);
+  try{const r=await fetch('/mobile/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(items)});
+    if(!r.ok||r.redirected)throw 0;
+    const a=document.createElement('a'); a.href=URL.createObjectURL(await r.blob()); a.download='czesci_zamienne.xlsx'; a.click()}
+  catch{say('Eksport wymaga połączenia i zalogowania.')}};
+loadMachines(); show();
