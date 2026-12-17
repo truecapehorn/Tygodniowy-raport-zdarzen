@@ -1455,13 +1455,29 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .parts-machine-table tbody a { text-decoration: none; }
 .part-form-row { display: grid; gap: .75rem; margin-bottom: .75rem; }
 .part-form-machine { grid-template-columns: minmax(0, 1fr); }
-.part-form-details { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.part-form-details { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .part-form-stock { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .part-form .field label { color: var(--text); }
 .part-form .field > input:not([type="file"]),
 .part-form .field > select,
 .part-form .field > textarea { background: var(--bg-card-alt); }
 .part-form-description textarea { min-height: 78px; }
+.part-image-field { margin-bottom: .75rem; }
+.part-image-dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 6px;
+    padding: 1rem;
+    color: var(--muted);
+    text-align: center;
+    font-size: .85rem;
+    cursor: pointer;
+    transition: border-color .15s;
+}
+.part-image-dropzone:hover,
+.part-image-dropzone:focus-visible,
+.part-image-dropzone.dragging { border-color: var(--accent); }
+.part-image-field .text-sm { margin: .4rem 0; }
+#image-preview { width: auto; height: auto; max-width: 180px; max-height: 180px; object-fit: contain; }
 @media (max-width: 900px) {
     .part-form-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .part-form-stock { grid-template-columns: repeat(3, minmax(0, 1fr)); }

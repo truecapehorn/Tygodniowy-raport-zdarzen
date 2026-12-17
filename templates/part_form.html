@@ -19,11 +19,6 @@
             {{ field('name', 'Nazwa części *', extra='required autocomplete="off"') }}
             {{ field('sku', 'Numer katalogowy / SKU') }}
             {{ field('category', 'Kategoria / typ', extra='list="part-categories"') }}
-            <div class="field"><label for="image">Zdjęcie części</label>
-                <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
-                <img id="image-preview" class="part-thumb" alt="Podgląd zdjęcia" {% if part and part.image %}src="{{ url_for('part_image', part_id=part.id) }}"{% else %}hidden{% endif %}>
-                {% if part and part.image %}<label><input type="checkbox" name="remove_image" value="1"> Usuń zdjęcie</label>{% endif %}
-            </div>
         </div>
         <div class="part-form-row part-form-stock">
             {{ field('quantity', 'Ilość na stanie *', 'number', 'min="0" step="any" required') }}
@@ -35,6 +30,16 @@
         <datalist id="part-categories"><option value="elektryka"><option value="mechanika"><option value="pneumatyka"><option value="hydraulika"><option value="eksploatacyjne"></datalist>
         <datalist id="part-units"><option value="szt."><option value="kpl."><option value="m"><option value="kg"><option value="l"></datalist>
         <div class="field part-form-description"><label for="notes">Uwagi / opis</label><textarea id="notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
+        <div class="field part-image-field">
+            <label for="image">Zdjęcie części</label>
+            <div id="part-image-zone" class="part-image-dropzone" role="button" tabindex="0" aria-controls="image">
+                Przeciągnij zdjęcie tutaj lub kliknij, aby wybrać
+            </div>
+            <input id="image" name="image" type="file" accept="image/*" class="u-display-none">
+            <p id="part-image-status" class="text-muted text-sm" role="status">Możesz też wkleić zdjęcie ze schowka (Ctrl+V).</p>
+            <img id="image-preview" class="part-thumb" alt="Podgląd zdjęcia" {% if part and part.image %}src="{{ url_for('part_image', part_id=part.id) }}"{% else %}hidden{% endif %}>
+            {% if part and part.image %}<label><input type="checkbox" name="remove_image" value="1"> Usuń zdjęcie</label>{% endif %}
+        </div>
         <div class="part-toolbar">
             <button class="btn btn-outline btn-primary" type="submit">✔ Zapisz</button>
             <a class="btn btn-outline" href="{{ url_for('parts_list', machine_id=values.get('machine_id')|int) if values.get('machine_id')|int else url_for('parts_machines') }}">Anuluj</a>
@@ -42,10 +47,54 @@
     </form>
 </div>
 <script>
-    document.getElementById('image').addEventListener('change', event => {
+    (() => {
+        const input = document.getElementById('image');
+        const zone = document.getElementById('part-image-zone');
         const preview = document.getElementById('image-preview');
-        const file = event.target.files[0];
-        if (file) { preview.src = URL.createObjectURL(file); preview.hidden = false; }
-    });
+        const status = document.getElementById('part-image-status');
+        const removeCheckbox = document.querySelector('input[name="remove_image"]');
+        let previewUrl = null;
+
+        function addImage(file) {
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                status.textContent = 'Wybierz plik graficzny.';
+                return;
+            }
+
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            input.files = transfer.files;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = URL.createObjectURL(file);
+            preview.src = previewUrl;
+            preview.hidden = false;
+            status.textContent = file.name;
+            if (removeCheckbox) removeCheckbox.checked = false;
+        }
+
+        input.addEventListener('change', () => addImage(input.files[0]));
+        zone.addEventListener('click', () => input.click());
+        zone.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                input.click();
+            }
+        });
+        zone.addEventListener('dragover', event => {
+            event.preventDefault();
+            zone.classList.add('dragging');
+        });
+        zone.addEventListener('dragleave', () => zone.classList.remove('dragging'));
+        zone.addEventListener('drop', event => {
+            event.preventDefault();
+            zone.classList.remove('dragging');
+            addImage(event.dataTransfer.files[0]);
+        });
+        document.addEventListener('paste', event => {
+            const file = event.clipboardData?.files[0];
+            if (file?.type.startsWith('image/')) addImage(file);
+        });
+    })();
 </script>
 {% endblock %}

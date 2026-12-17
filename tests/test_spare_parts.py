@@ -59,6 +59,15 @@ class SparePartsTests(unittest.TestCase):
         self.client.post(f"/parts/{part_id}/delete")
         self.assertIsNone(self.part())
 
+    def test_part_form_places_image_dropzone_after_description(self):
+        response = self.client.get("/parts/new")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertGreater(page.index('id="part-image-zone"'), page.index('id="notes"'))
+        self.assertIn('id="image" name="image" type="file" accept="image/*"', page)
+        self.assertIn("event.dataTransfer.files[0]", page)
+        self.assertIn("event.clipboardData?.files[0]", page)
+
     def test_image_validation(self):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):
             self.add_part(image=(io.BytesIO(content), name))
