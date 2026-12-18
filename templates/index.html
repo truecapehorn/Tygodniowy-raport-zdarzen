@@ -241,6 +241,9 @@ function buildEditForm(r, isCopy = false) {
         <div class="field"><label>Przyczyna</label><textarea id="ef-cause">${esc(r.cause)}</textarea></div>
         <div class="field"><label>Spos&#243;b naprawy</label><textarea id="ef-repair">${esc(r.repair_method)}</textarea></div>
         <div class="field"><label>Wymienione cz&#281;&#347;ci</label><textarea id="ef-parts">${esc(r.replaced_parts)}</textarea></div>
+    </div>
+    <div id="ef-used-parts" class="used-parts-box"></div>
+    <div class="form-grid3 u-margin-bottom-75rem">
         <div class="field"><label>Osoby bior&#261;ce udzia&#322; w interwencji</label><input id="ef-participants" value="${esc(r.participants??'')}"></div>
     </div>
     <div class="form-grid">
@@ -345,6 +348,7 @@ async function openRecord(id) {
     document.getElementById('modal-title').innerHTML =
         `Rekord <span class="u-color-var-accent">#${r.id}</span> \u2014 ${esc(r.name)}`;
     document.getElementById('modal-view').innerHTML = buildView(r);
+    UsedParts.view(document.getElementById('modal-view'), r.used_parts);
     document.getElementById('modal-btn-edit').style.display = (USER_ROLE === 'admin' || CAN_EDIT) ? '' : 'none';
     document.getElementById('modal-btn-delete').style.display = (USER_ROLE === 'admin' || CAN_DELETE) ? '' : 'none';
     const copyButton = document.getElementById('modal-btn-copy');
@@ -368,6 +372,10 @@ function closeModal() {
 }
 
 // ── Edit mode ───────────────────────────────────────────────────
+let usedPartsWidget = null;
+function mountUsedParts(initial) {
+    usedPartsWidget = UsedParts.mount(document.getElementById('ef-used-parts'), ['ef-machine', 'ef-mtype', 'ef-serial'], initial);
+}
 function switchToEdit() {
     copyMode = false;
     document.getElementById('modal-view').style.display = 'none';
@@ -385,6 +393,7 @@ function switchToEdit() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord);
+    mountUsedParts(currentRecord.used_parts);
     initEditMachineLookup();
     initEditAttachments();
     document.getElementById('modal-btn-save').innerHTML = '&#10004; Zapisz';
@@ -406,6 +415,7 @@ function switchToCopy() {
     document.getElementById('modal-btn-cancel').style.display = '';
     document.getElementById('modal-btn-cancel').classList.remove('u-display-none');
     document.getElementById('modal-edit').innerHTML = buildEditForm(currentRecord, true);
+    mountUsedParts([]);
     initEditMachineLookup();
     initEditAttachments();
 }
@@ -450,6 +460,7 @@ async function saveEdit() {
         spare_parts_cost: document.getElementById('ef-sparts').value,
         service_cost:   document.getElementById('ef-service').value,
         notes:          document.getElementById('ef-notes').value,
+        used_parts:     usedPartsWidget.value(),
     };
     const btn = document.getElementById('modal-btn-save');
     btn.disabled = true; btn.textContent = 'Zapisywanie\u2026';
@@ -502,4 +513,5 @@ document.querySelectorAll('.record-row').forEach(row => {
 });
 </script>
 <script src="{{ url_for('static', filename='js/downtime_hours.js') }}"></script>
+<script src="{{ url_for('static', filename='js/used_parts.js') }}"></script>
 {% endblock %}
