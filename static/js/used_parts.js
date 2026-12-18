@@ -80,10 +80,17 @@ window.UsedParts = (() => {
 
     // Czytelna lista zużycia w podglądzie zdarzenia.
     function view(container, items) {
-        if (!items || !items.length) return;
-        container.append(el('div', { className: 'used-parts-view' },
-            el('div', { className: 'card-title', textContent: 'Części zużyte z magazynu' }),
-            el('ul', {}, ...items.map(i => el('li', { textContent: `${i.part_name} — ${i.quantity} ${i.unit}` })))));
+        if (!items || !items.length) {
+            container.classList.add('u-display-none');
+            return;
+        }
+        container.classList.remove('u-display-none');
+        container.replaceChildren(
+            el('div', { className: 'dl', textContent: 'Części zużyte z magazynu' }),
+            el('div', { className: 'dv' }, el('ul', {}, ...items.map(i => {
+                const sku = i.sku ? ` (SKU: ${i.sku})` : '';
+                return el('li', { textContent: `${i.part_name}${sku} — ${i.quantity} ${i.unit}` });
+            }))));
     }
     return { mount, view };
 })();

@@ -276,6 +276,14 @@ class SparePartsTests(unittest.TestCase):
             restore_from_record_trash(get_db().execute("SELECT id FROM record_trash").fetchone()[0])
         self.assertEqual(self.part()["quantity"], 6)
 
+    def test_record_parts_include_catalog_sku(self):
+        self.add_part(sku="LOZ-6204")
+        record_id = self.create_record(2)
+
+        used_parts = self.client.get(f"/api/record/{record_id}").json["used_parts"]
+
+        self.assertEqual(used_parts[0]["sku"], "LOZ-6204")
+
     def test_shortage_blocks_whole_record(self):
         self.add_part(quantity=2)
         response = self.client.post("/new", data=self.record([{"part_id": self.part()["id"], "quantity": 3}]))

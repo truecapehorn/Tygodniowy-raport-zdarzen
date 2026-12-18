@@ -246,6 +246,7 @@ function buildView(r) {
         ['Data wyst&#261;pienia', formatDateTime(r.occurrence_at), false], ['Data naprawienia', formatDateTime(r.repaired_at), false],
         ['Opis', r.description, true], ['Przyczyna', r.cause, true],
         ['Spos&#243;b naprawy', r.repair_method, true], ['Wymienione cz&#281;&#347;ci', r.replaced_parts, true],
+        ['__used_parts__', null, true],
         ['Osoby bior&#261;ce udzia&#322; w interwencji', r.participants, true],
         ['Uwagi', r.notes, true],
         ['Pracoch&#322;onno&#347;&#263; [h]', r.labor_cost, false], ['Materia&#322; PLN', r.material_cost, false],
@@ -254,6 +255,10 @@ function buildView(r) {
     ];
     let html = '<div class="detail-grid">';
     fields.forEach(([label,val,full]) => {
+        if (label === '__used_parts__') {
+            html += '<div class="detail-item full used-parts-view u-display-none" id="modal-used-parts-view"></div>';
+            return;
+        }
         html += `<div class="detail-item${full?' full':''}"><div class="dl">${label}</div><div class="dv">${esc(val)}</div></div>`;
     });
     html += '</div>';
@@ -402,7 +407,7 @@ async function openRecord(id) {
     document.getElementById('modal-title').innerHTML =
         `Rekord <span class="u-color-var-accent">#${r.id}</span> \u2014 ${esc(r.name)}`;
     document.getElementById('modal-view').innerHTML = buildView(r);
-    UsedParts.view(document.getElementById('modal-view'), r.used_parts);
+    UsedParts.view(document.getElementById('modal-used-parts-view'), r.used_parts);
     const copyButton = document.getElementById('modal-btn-copy');
     if (copyButton) copyButton.style.display = CAN_CREATE ? '' : 'none';
     if (scheduledButton) {
@@ -551,7 +556,7 @@ async function deleteAttachment(attachmentId) {
     currentRecord.attachments = currentRecord.attachments.filter(a => a.id !== attachmentId);
     if (document.getElementById('modal-edit').style.display === 'none') {
         document.getElementById('modal-view').innerHTML = buildView(currentRecord);
-        UsedParts.view(document.getElementById('modal-view'), currentRecord.used_parts);
+        UsedParts.view(document.getElementById('modal-used-parts-view'), currentRecord.used_parts);
     } else {
         const el = document.getElementById('ef-existing-attach');
         if (el) el.outerHTML = buildExistingAttachList(currentRecord.attachments);

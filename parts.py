@@ -303,7 +303,9 @@ def _add_catalog_stub(db: sqlite3.Connection, record_id: int, machine_id: int, n
 
 def record_parts(db: sqlite3.Connection, record_id: int) -> list[dict[str, Any]]:
     return [dict(row) for row in db.execute(
-        "SELECT part_id, part_name, unit, quantity FROM record_parts WHERE record_id = ? ORDER BY id",
+        "SELECT rp.part_id, rp.part_name, sp.sku, rp.unit, rp.quantity "
+        "FROM record_parts rp LEFT JOIN spare_parts sp ON sp.id = rp.part_id "
+        "WHERE rp.record_id = ? ORDER BY rp.id",
         (record_id,))]
 
 

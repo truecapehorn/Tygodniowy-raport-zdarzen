@@ -257,6 +257,7 @@ function renderCalendarRecord(record) {
         ['DATA NAPRAWIENIA', calendarFormatDateTime(record.repaired_at), false],
         ['OPIS', record.description, true], ['PRZYCZYNA', record.cause, true],
         ['SPOSÓB NAPRAWY', record.repair_method, true], ['WYMIENIONE CZĘŚCI', record.replaced_parts, true],
+        ['__used_parts__', null, true],
         ['OSOBY BIORĄCE UDZIAŁ W INTERWENCJI', record.participants, true], ['UWAGI', record.notes, true],
         ['PRACOCHŁONNOŚĆ [H]', record.labor_cost, false], ['MATERIAŁ PLN', record.material_cost, false],
         ['CZĘŚCI ZAMIENNE PLN', record.spare_parts_cost, false], ['SERWIS PLN', record.service_cost, false],
@@ -264,6 +265,10 @@ function renderCalendarRecord(record) {
     ];
     let html = '<div class="detail-grid">';
     for (const [label, value, full] of fields) {
+        if (label === '__used_parts__') {
+            html += '<div class="detail-item full used-parts-view u-display-none" id="modal-used-parts-view"></div>';
+            continue;
+        }
         html += `<div class="detail-item${full ? ' full' : ''}"><div class="dl">${escapeCalendarHtml(label)}</div><div class="dv">${escapeCalendarHtml(value)}</div></div>`;
     }
     html += '</div>';
@@ -278,7 +283,7 @@ function renderCalendarRecord(record) {
         html += `</div><div class="u-margin-top-5rem"><a href="/record/${record.id}/attachments.zip" class="btn btn-outline btn-success btn-sm">&#11015; Pobierz</a></div></div>`;
     }
     calendarRecordContent.innerHTML = html;
-    UsedParts.view(calendarRecordContent, record.used_parts);
+    UsedParts.view(document.getElementById('modal-used-parts-view'), record.used_parts);
     setCalendarActionVisibility('view');
 }
 function calendarFormatDateTime(value) {
