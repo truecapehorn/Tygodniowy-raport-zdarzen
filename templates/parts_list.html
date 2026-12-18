@@ -45,12 +45,6 @@
                                 <button class="btn btn-outline btn-sm" name="direction" value="+" aria-label="Zwiększ stan">+</button>
                                 <button class="btn btn-outline btn-sm" name="direction" value="-" aria-label="Zmniejsz stan">−</button>
                             </form>
-                            <a class="btn btn-outline btn-primary btn-sm" href="{{ url_for('part_edit', part_id=p.id) }}">Edytuj</a>
-                        {% endif %}
-                        {% if can_delete %}
-                            <form method="post" action="{{ url_for('part_delete', part_id=p.id) }}" onsubmit="return confirm('Usunąć tę część z katalogu? Historia zużycia w rekordach zostanie zachowana.')">
-                                <button class="btn btn-outline btn-danger btn-sm">Usuń</button>
-                            </form>
                         {% endif %}
                         </div>
                     </td>

@@ -74,6 +74,9 @@ class SparePartsTests(unittest.TestCase):
                       location="Magazyn A", notes="Zapas krytyczny")
         page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
         self.assertIn('class="part-detail-row" tabindex="0" aria-haspopup="dialog"', page)
+        table = page[page.index("<table>"):page.index("</table>")]
+        self.assertNotIn(">Edytuj</a>", table)
+        self.assertNotIn(">Usuń</button>", table)
         for field in ("data-sku=\"LOZ-6204\"", "data-category=\"Łożyska\"",
                       "data-unit-cost=\"12.50\"", "data-location=\"Magazyn A\"",
                       "data-notes=\"Zapas krytyczny\""):
@@ -89,6 +92,8 @@ class SparePartsTests(unittest.TestCase):
         self.assertLess(modal.index('id="part-modal-delete-form"'), modal.index('id="part-modal-edit"'))
         self.assertLess(modal.index('id="part-modal-edit"'), modal.index('id="part-modal-copy"'))
         self.assertIn('id="part-modal-edit"', page)
+        self.assertIn('type="submit">Usuń</button>', modal)
+        self.assertIn('id="part-modal-edit" href="#">Edytuj</a>', modal)
 
     def test_part_copy_preserves_fields_and_duplicates_images(self):
         self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",
