@@ -612,6 +612,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts")
     def parts_machines():
+        query = request.args.get("q", "").strip()
+        needle = query.casefold()
         machines = get_db().execute(
             """
             SELECT m.id, m.name, m.machine_type, m.serial_number, m.machine_category,
@@ -621,7 +623,19 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             FROM machines m LEFT JOIN spare_parts p ON p.machine_id = m.id
             GROUP BY m.id ORDER BY m.name COLLATE NOCASE, m.serial_number
             """).fetchall()
-        return render_template("parts_machines.html", machines=machines)
+        if needle:
+            matching_part_machines = {
+                part["machine_id"]
+                for part in get_db().execute("SELECT machine_id, name, sku FROM spare_parts")
+                if needle in f"{part['name']} {part['sku'] or ''}".casefold()
+            }
+            machine_fields = ("name", "machine_type", "serial_number", "machine_category")
+            machines = [
+                machine for machine in machines
+                if machine["id"] in matching_part_machines
+                or needle in " ".join(str(machine[field] or "") for field in machine_fields).casefold()
+            ]
+        return render_template("parts_machines.html", machines=machines, query=query)
 
     @app.route("/parts/machine/<int:machine_id>")
     def parts_list(machine_id: int):
