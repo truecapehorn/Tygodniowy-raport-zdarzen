@@ -626,8 +626,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         if needle:
             matching_part_machines = {
                 part["machine_id"]
-                for part in get_db().execute("SELECT machine_id, name, sku FROM spare_parts")
-                if needle in f"{part['name']} {part['sku'] or ''}".casefold()
+                for part in get_db().execute("SELECT machine_id, name, sku, notes FROM spare_parts")
+                if needle in f"{part['name']} {part['sku'] or ''} {part['notes'] or ''}".casefold()
             }
             machine_fields = ("name", "machine_type", "serial_number", "machine_category")
             machines = [

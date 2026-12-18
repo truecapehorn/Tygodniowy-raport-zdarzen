@@ -292,20 +292,22 @@ class SparePartsTests(unittest.TestCase):
         page = self.client.get(f"/parts/machine/{self.machine}?low=1&q=łoż").get_data(as_text=True)
         self.assertIn("Łożysko", page)
 
-    def test_parts_machine_search_matches_machine_part_name_and_sku(self):
-        self.add_part(name="Czujnik temperatury", sku="TEMP-42")
+    def test_parts_machine_search_matches_machine_part_name_sku_and_description(self):
+        self.add_part(name="Czujnik temperatury", sku="TEMP-42",
+                      notes="Pomiar wysokiej temperatury")
         other_machine = get_db().execute(
             "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
         ).lastrowid
         self.client.post("/parts/new", data={
             "machine_id": other_machine, "name": "Pasek napędowy", "quantity": 2,
-            "min_quantity": 1, "sku": "BELT-7",
+            "min_quantity": 1, "sku": "BELT-7", "notes": "Przenosi napęd",
         })
 
         for search, expected_machine, unexpected_machine in (
             ("Prasa", "Prasa", "Tokarka"),
             ("temperatury", "Prasa", "Tokarka"),
             ("TEMP-42", "Prasa", "Tokarka"),
+            ("wysokiej temperatury", "Prasa", "Tokarka"),
             ("BELT-7", "Tokarka", "Prasa"),
         ):
             with self.subTest(search=search):
