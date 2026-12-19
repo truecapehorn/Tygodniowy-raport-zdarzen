@@ -4488,6 +4488,12 @@ def init_db() -> None:
     ).fetchone() is None
     db.executescript(SCHEMA)
     db.executescript(parts.SCHEMA)
+    db.execute(
+        """
+        INSERT OR IGNORE INTO spare_part_machines(part_id, machine_id)
+        SELECT id, machine_id FROM spare_parts
+        """
+    )
     parts.migrate_legacy_images(db)
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
@@ -4581,6 +4587,17 @@ def init_db() -> None:
             db.execute(
                 "UPDATE spare_parts SET machine_id = ? WHERE machine_id = ?",
                 (canonical_id, int(machine["id"])),
+            )
+            db.execute(
+                """
+                INSERT OR IGNORE INTO spare_part_machines(part_id, machine_id)
+                SELECT part_id, ? FROM spare_part_machines WHERE machine_id = ?
+                """,
+                (canonical_id, int(machine["id"])),
+            )
+            db.execute(
+                "DELETE FROM spare_part_machines WHERE machine_id = ?",
+                (int(machine["id"]),),
             )
             db.execute("DELETE FROM machines WHERE id = ?", (int(machine["id"]),))
     db.execute(

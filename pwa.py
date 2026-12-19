@@ -57,7 +57,14 @@ def register(app, get_db, has_permission, log_activity):
         try:
             machine, data = clean(request.form)
             field = "sku" if data["sku"] else "name"
-            for row in db.execute("SELECT name, sku FROM spare_parts WHERE machine_id = ?", (machine["id"],)):
+            for row in db.execute(
+                """
+                SELECT p.name, p.sku FROM spare_parts p
+                JOIN spare_part_machines pm ON pm.part_id = p.id
+                WHERE pm.machine_id = ?
+                """,
+                (machine["id"],),
+            ):
                 if _header_key(row[field] or "") == _header_key(data[field]):
                     raise ValueError("Ta część już istnieje dla wybranej maszyny.")
             photo = request.files.get("photo")
@@ -69,6 +76,10 @@ def register(app, get_db, has_permission, log_activity):
                 part_id = db.execute(
                     f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                     list(data.values())).lastrowid
+                db.execute(
+                    "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                    (part_id, machine["id"]),
+                )
                 if filename:
                     db.execute("INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
                                (part_id, filename, stamp))

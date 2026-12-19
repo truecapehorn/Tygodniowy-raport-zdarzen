@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS spare_parts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS spare_part_machines (
+    part_id INTEGER NOT NULL,
+    machine_id INTEGER NOT NULL,
+    PRIMARY KEY(part_id, machine_id),
+    FOREIGN KEY(part_id) REFERENCES spare_parts(id) ON DELETE CASCADE,
+    FOREIGN KEY(machine_id) REFERENCES machines(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS spare_part_images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     part_id INTEGER NOT NULL,
@@ -95,6 +102,7 @@ CREATE TABLE IF NOT EXISTS record_parts (
     quantity REAL NOT NULL CHECK (quantity > 0)
 );
 CREATE INDEX IF NOT EXISTS ix_spare_parts_machine ON spare_parts(machine_id);
+CREATE INDEX IF NOT EXISTS ix_spare_part_machines_machine ON spare_part_machines(machine_id);
 CREATE INDEX IF NOT EXISTS ix_spare_part_images_part ON spare_part_images(part_id);
 CREATE INDEX IF NOT EXISTS ix_record_parts_record ON record_parts(record_id);
 """
@@ -289,11 +297,21 @@ def _add_catalog_stub(db: sqlite3.Connection, record_id: int, machine_id: int, n
     if not name:
         return
     exists = db.execute(
-        "SELECT 1 FROM spare_parts WHERE machine_id = ? AND name = ?", (machine_id, name)).fetchone()
+        """
+        SELECT 1 FROM spare_parts p
+        JOIN spare_part_machines pm ON pm.part_id = p.id
+        WHERE pm.machine_id = ? AND p.name = ?
+        """,
+        (machine_id, name),
+    ).fetchone()
     if not exists:
-        db.execute(
+        part_id = db.execute(
             "INSERT INTO spare_parts(machine_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (machine_id, name, _now(), _now()))
+            (machine_id, name, _now(), _now())).lastrowid
+        db.execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+            (part_id, machine_id),
+        )
     row = db.execute("SELECT replaced_parts FROM repair_records WHERE id = ?", (record_id,)).fetchone()
     text = (row["replaced_parts"] or "").strip()
     if name not in text:
@@ -371,28 +389,59 @@ def delete_image(upload_dir: str, name: str | None) -> None:
 
 
 def delete_machine_parts(db: sqlite3.Connection, machine_id: int, upload_dir: str) -> None:
-    """Sprząta katalog i zużycie przed usunięciem maszyny wraz z rekordami."""
-    # Zużycie części tej maszyny w rekordach innych maszyn zostaje jako historia.
+    """Usuwa przypisania do maszyny, zachowując części przypisane także gdzie indziej."""
     db.execute(
         "DELETE FROM record_parts WHERE record_id IN (SELECT id FROM repair_records WHERE machine_id = ?)",
         (machine_id,))
+    orphan_query = """
+        SELECT pm.part_id
+        FROM spare_part_machines pm
+        WHERE pm.machine_id = ?
+          AND NOT EXISTS (
+              SELECT 1 FROM spare_part_machines other
+              WHERE other.part_id = pm.part_id AND other.machine_id != ?
+          )
+    """
+    orphan_params = (machine_id, machine_id)
+    orphan_ids = [row["part_id"] for row in db.execute(orphan_query, orphan_params).fetchall()]
+    if orphan_ids:
+        db.execute(
+            f"UPDATE record_parts SET part_id = NULL WHERE part_id IN ({orphan_query})",
+            orphan_params,
+        )
+        images = db.execute(
+            f"SELECT filename FROM spare_part_images WHERE part_id IN ({orphan_query})",
+            orphan_params,
+        ).fetchall()
+        for image in images:
+            delete_image(upload_dir, image["filename"])
+        part_images = db.execute(
+            f"SELECT image FROM spare_parts WHERE id IN ({orphan_query})", orphan_params
+        ).fetchall()
+        for image in part_images:
+            delete_image(upload_dir, image["image"])
+        db.execute(
+            f"DELETE FROM spare_part_images WHERE part_id IN ({orphan_query})", orphan_params
+        )
+        db.execute(
+            f"DELETE FROM spare_parts WHERE id IN ({orphan_query})", orphan_params
+        )
+    db.execute("DELETE FROM spare_part_machines WHERE machine_id = ?", (machine_id,))
     db.execute(
-        "UPDATE record_parts SET part_id = NULL WHERE part_id IN (SELECT id FROM spare_parts WHERE machine_id = ?)",
-        (machine_id,))
-    for row in db.execute(
-        "SELECT i.filename FROM spare_part_images i "
-        "JOIN spare_parts p ON p.id = i.part_id WHERE p.machine_id = ?",
-        (machine_id,),
-    ).fetchall():
-        delete_image(upload_dir, row["filename"])
-    for row in db.execute("SELECT image FROM spare_parts WHERE machine_id = ?", (machine_id,)).fetchall():
-        delete_image(upload_dir, row["image"])
-    db.execute(
-        "DELETE FROM spare_part_images WHERE part_id IN "
-        "(SELECT id FROM spare_parts WHERE machine_id = ?)",
+        """
+        UPDATE spare_parts
+        SET machine_id = (
+            SELECT MIN(machine_id) FROM spare_part_machines
+            WHERE spare_part_machines.part_id = spare_parts.id
+        )
+        WHERE machine_id = ?
+          AND EXISTS (
+              SELECT 1 FROM spare_part_machines
+              WHERE spare_part_machines.part_id = spare_parts.id
+          )
+        """,
         (machine_id,),
     )
-    db.execute("DELETE FROM spare_parts WHERE machine_id = ?", (machine_id,))
 
 
 # ── Widoki ───────────────────────────────────────────────────────
@@ -436,7 +485,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                    p.name, p.sku, p.category, p.quantity, p.min_quantity, p.unit,
                    p.unit_cost, p.location, p.notes
             FROM spare_parts p
-            JOIN machines m ON m.id = p.machine_id
+            JOIN spare_part_machines pm ON pm.part_id = p.id
+            JOIN machines m ON m.id = pm.machine_id
             ORDER BY m.name COLLATE NOCASE, m.machine_type COLLATE NOCASE,
                      m.serial_number COLLATE NOCASE, p.name COLLATE NOCASE
             """
@@ -498,7 +548,12 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             key = tuple(_header_key(machine[field]) for field in ("name", "machine_type", "serial_number"))
             machines.setdefault(key, []).append(machine["id"])
         part_cache: dict[tuple[int, str, str], list[dict[str, Any]]] = {}
-        for row in db.execute("SELECT id, machine_id, name, sku FROM spare_parts"):
+        for row in db.execute(
+            """
+            SELECT p.id, pm.machine_id, p.name, p.sku
+            FROM spare_parts p JOIN spare_part_machines pm ON pm.part_id = p.id
+            """
+        ):
             part = dict(row)
             for kind, value in (("name", part["name"]), ("sku", part["sku"])):
                 if value:
@@ -594,6 +649,10 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                         f"VALUES ({', '.join('?' for _ in values)})",
                         list(values.values()),
                     ).lastrowid
+                    db.execute(
+                        "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                        (part_id, machine_id),
+                    )
                     inserted = {"id": part_id, **values}
                     for kind, value in (("name", inserted["name"]), ("sku", inserted["sku"])):
                         if value:
@@ -622,13 +681,20 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                    COUNT(p.id) AS positions,
                    COALESCE(SUM(p.quantity), 0) AS total,
                    COALESCE(SUM(p.quantity <= p.min_quantity), 0) AS low
-            FROM machines m LEFT JOIN spare_parts p ON p.machine_id = m.id
+            FROM machines m
+            LEFT JOIN spare_part_machines pm ON pm.machine_id = m.id
+            LEFT JOIN spare_parts p ON p.id = pm.part_id
             GROUP BY m.id ORDER BY m.name COLLATE NOCASE, m.serial_number
             """).fetchall()
         if needle:
             matching_part_machines = {
                 part["machine_id"]
-                for part in get_db().execute("SELECT machine_id, name, sku, notes FROM spare_parts")
+                for part in get_db().execute(
+                    """
+                    SELECT pm.machine_id, p.name, p.sku, p.notes
+                    FROM spare_part_machines pm JOIN spare_parts p ON p.id = pm.part_id
+                    """
+                )
                 if needle in f"{part['name']} {part['sku'] or ''} {part['notes'] or ''}".casefold()
             }
             machine_fields = ("name", "machine_type", "serial_number", "machine_category")
@@ -645,7 +711,11 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         query = request.args.get("q", "").strip()
         low_only = request.args.get("low") == "1"
         rows = get_db().execute(
-            "SELECT * FROM spare_parts WHERE machine_id = ? ORDER BY name COLLATE NOCASE",
+            """
+            SELECT p.* FROM spare_parts p
+            JOIN spare_part_machines pm ON pm.part_id = p.id
+            WHERE pm.machine_id = ? ORDER BY p.name COLLATE NOCASE
+            """,
             (machine_id,)).fetchall()
         images_by_part: dict[int, list[sqlite3.Row]] = {}
         if rows:
@@ -712,15 +782,25 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 data["updated_at"] = _now()
                 with db:
                     if part:
-                        assignments = ", ".join(f"{column} = ?" for column in data)
+                        update_data = {key: value for key, value in data.items() if key != "machine_id"}
+                        assignments = ", ".join(f"{column} = ?" for column in update_data)
                         db.execute(f"UPDATE spare_parts SET {assignments} WHERE id = ?",
-                                   [*data.values(), part["id"]])
+                                   [*update_data.values(), part["id"]])
+                        if target != part["machine_id"]:
+                            db.execute(
+                                "INSERT OR IGNORE INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                                (part["id"], target),
+                            )
                         part_id = part["id"]
                     else:
                         data["created_at"] = data["updated_at"]
                         part_id = db.execute(
                             f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                             list(data.values())).lastrowid
+                        db.execute(
+                            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                            (part_id, target),
+                        )
                     current_images = image_rows(db, part_id)
                     removed_images = [
                         image for image in current_images
@@ -777,60 +857,32 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         db = get_db()
         machines = db.execute(
             "SELECT id, name, machine_type, serial_number FROM machines "
-            "WHERE id != ? ORDER BY name COLLATE NOCASE",
-            (part["machine_id"],),
+            """
+            WHERE id != ? AND id NOT IN (
+                SELECT machine_id FROM spare_part_machines WHERE part_id = ?
+            )
+            ORDER BY name COLLATE NOCASE
+            """,
+            (part["machine_id"], part_id),
         ).fetchall()
         if request.method == "POST":
             target_id = request.form.get("machine_id", type=int)
             target = db.execute("SELECT * FROM machines WHERE id = ?", (target_id,)).fetchone()
-            if target is None or target_id == part["machine_id"]:
-                flash("Wybierz istniejącą maszynę inną niż źródłowa.", "error")
+            already_assigned = db.execute(
+                "SELECT 1 FROM spare_part_machines WHERE part_id = ? AND machine_id = ?",
+                (part_id, target_id),
+            ).fetchone()
+            if target is None or target_id == part["machine_id"] or already_assigned:
+                flash("Wybierz maszynę, do której ta część nie jest jeszcze przypisana.", "error")
                 return render_template("part_copy.html", part=part, machines=machines), 400
 
-            new_images: list[str] = []
-            try:
-                source_images = image_rows(db, part_id)
-                if not source_images and part["image"]:
-                    source_images = [{"filename": part["image"]}]
-                for image in source_images:
-                    filename = image["filename"]
-                    image_path = _image_dir(app.config["UPLOAD_DIR"]) / Path(filename).name
-                    new_images.append(save_image(
-                        FileStorage(stream=io.BytesIO(image_path.read_bytes()), filename=filename),
-                        app.config["UPLOAD_DIR"],
-                        app.config.get("MAX_CONTENT_LENGTH"),
-                    ))
-
-                timestamp = _now()
-                with db:
-                    copied_id = db.execute(
-                        """
-                        INSERT INTO spare_parts(
-                            machine_id, name, sku, category, quantity, min_quantity, unit,
-                            unit_cost, location, image, notes, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            target_id, part["name"], part["sku"], part["category"],
-                            part["quantity"], part["min_quantity"], part["unit"],
-                            part["unit_cost"], part["location"],
-                            new_images[0] if new_images else None, part["notes"],
-                            timestamp, timestamp,
-                        ),
-                    ).lastrowid
-                    for filename in new_images:
-                        db.execute(
-                            "INSERT INTO spare_part_images(part_id, filename, created_at) "
-                            "VALUES (?, ?, ?)",
-                            (copied_id, filename, timestamp),
-                        )
-            except Exception:
-                for filename in new_images:
-                    delete_image(app.config["UPLOAD_DIR"], filename)
-                raise
-
-            log("copy_part", f"Skopiowano część „{part['name']}” do maszyny „{target['name']}”.", copied_id)
-            flash("Część została skopiowana.", "success")
+            with db:
+                db.execute(
+                    "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                    (part_id, target_id),
+                )
+            log("assign_part", f"Przypisano część „{part['name']}” do maszyny „{target['name']}”.", part_id)
+            flash("Część została przypisana.", "success")
             return redirect(url_for("parts_list", machine_id=target_id))
 
         return render_template("part_copy.html", part=part, machines=machines)
@@ -861,6 +913,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         images = image_rows(db, part_id)
         with db:
             db.execute("UPDATE record_parts SET part_id = NULL WHERE part_id = ?", (part_id,))
+            db.execute("DELETE FROM spare_part_machines WHERE part_id = ?", (part_id,))
             db.execute("DELETE FROM spare_part_images WHERE part_id = ?", (part_id,))
             db.execute("DELETE FROM spare_parts WHERE id = ?", (part_id,))
         for image in images:
@@ -900,8 +953,15 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             """
             SELECT p.id, p.name, p.sku, p.quantity, p.min_quantity, p.unit,
                    m.name AS machine_name,
-                   (m.name = ? AND m.machine_type = ? AND m.serial_number = ?) AS own
+                   EXISTS (
+                       SELECT 1
+                       FROM spare_part_machines pm
+                       JOIN machines assigned ON assigned.id = pm.machine_id
+                       WHERE pm.part_id = p.id
+                         AND assigned.name = ? AND assigned.machine_type = ?
+                         AND assigned.serial_number = ?
+                   ) AS own
             FROM spare_parts p JOIN machines m ON m.id = p.machine_id
             ORDER BY own DESC, m.name COLLATE NOCASE, p.name COLLATE NOCASE
-            """, key).fetchall()
+            """, (*key,)).fetchall()
         return jsonify([dict(row) for row in rows])

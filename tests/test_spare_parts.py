@@ -95,7 +95,7 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn('type="submit">Usuń</button>', modal)
         self.assertIn('id="part-modal-edit" href="#">Edytuj</a>', modal)
 
-    def test_part_copy_preserves_fields_and_duplicates_images(self):
+    def test_part_copy_assigns_same_part_and_shared_stock_to_another_machine(self):
         self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",
                       location="Magazyn A", notes="Zapas krytyczny",
                       image=(io.BytesIO(PNG), "łożysko.png"))
@@ -115,27 +115,34 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, f"/parts/machine/{target_id}")
 
-        copied = get_db().execute(
-            "SELECT * FROM spare_parts WHERE machine_id = ?", (target_id,)
+        db = get_db()
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
+        assigned = db.execute(
+            "SELECT part_id FROM spare_part_machines WHERE machine_id = ?", (target_id,)
         ).fetchone()
-        self.assertEqual(
-            (copied["name"], copied["sku"], copied["category"], copied["quantity"],
-             copied["min_quantity"], copied["unit"], copied["unit_cost"],
-             copied["location"], copied["notes"]),
-            (original["name"], original["sku"], original["category"], original["quantity"],
-             original["min_quantity"], original["unit"], original["unit_cost"],
-             original["location"], original["notes"]),
-        )
-        copied_images = get_db().execute(
-            "SELECT filename FROM spare_part_images WHERE part_id = ?", (copied["id"],)
-        ).fetchall()
-        self.assertEqual(len(copied_images), len(original_images))
-        self.assertTrue(set(image["filename"] for image in copied_images).isdisjoint(
-            image["filename"] for image in original_images
-        ))
-        for image in copied_images:
-            copied_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / image["filename"]
-            self.assertEqual(copied_path.read_bytes(), PNG)
+        self.assertEqual(assigned["part_id"], original["id"])
+        self.assertEqual(db.execute(
+            "SELECT COUNT(*) FROM spare_part_images WHERE part_id = ?", (original["id"],)
+        ).fetchone()[0], len(original_images))
+
+        target_page = self.client.get(f"/parts/machine/{target_id}").get_data(as_text=True)
+        self.assertIn('data-quantity="10"', target_page)
+        target = get_db().execute(
+            "SELECT name, machine_type, serial_number FROM machines WHERE id = ?", (target_id,)
+        ).fetchone()
+        catalog = self.client.get("/api/parts", query_string={
+            "machine_name": target["name"],
+            "machine_type": target["machine_type"],
+            "serial_number": target["serial_number"],
+        }).get_json()
+        self.assertTrue(next(row for row in catalog if row["id"] == original["id"])["own"])
+        self.client.post(f"/parts/{original['id']}/stock", data={"amount": 3, "direction": "-"})
+        self.assertEqual(db.execute(
+            "SELECT quantity FROM spare_parts WHERE id = ?", (original["id"],)
+        ).fetchone()["quantity"], 7)
+        for machine_id in (self.machine, target_id):
+            page = self.client.get(f"/parts/machine/{machine_id}").get_data(as_text=True)
+            self.assertIn('data-quantity="7"', page)
 
     def test_part_copy_rejects_source_machine_as_destination(self):
         self.add_part()
@@ -144,6 +151,42 @@ class SparePartsTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
+
+    def test_part_copy_rejects_machine_already_assigned(self):
+        self.add_part()
+        part_id = self.part()["id"]
+        target_id = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        get_db().execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)", (part_id, target_id)
+        )
+        get_db().commit()
+        response = self.client.post(f"/parts/{part_id}/copy", data={"machine_id": target_id})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
+
+    def test_deleting_one_assigned_machine_preserves_shared_part(self):
+        self.add_part()
+        part_id = self.part()["id"]
+        target_id = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        get_db().execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)", (part_id, target_id)
+        )
+        get_db().commit()
+        with self.client.session_transaction() as session:
+            session["role"] = "admin"
+
+        self.client.post(f"/admin/machines/{self.machine}/delete")
+
+        part = get_db().execute("SELECT * FROM spare_parts WHERE id = ?", (part_id,)).fetchone()
+        self.assertIsNotNone(part)
+        self.assertEqual(part["machine_id"], target_id)
+        self.assertEqual(get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part_id,)
+        ).fetchone()["machine_id"], target_id)
 
     def test_image_validation(self):
         for content, name in ((PNG, "a.svg"), (b"<script>", "a.png")):
@@ -254,6 +297,10 @@ class SparePartsTests(unittest.TestCase):
             "SELECT filename FROM spare_part_images WHERE filename = ?", (filename,)
         ).fetchone()
         self.assertIsNotNone(row)
+        part = get_db().execute("SELECT id FROM spare_parts WHERE image = ?", (filename,)).fetchone()
+        self.assertEqual(get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part["id"],)
+        ).fetchone()["machine_id"], self.machine)
 
     def test_usage_edit_delete_and_restore(self):
         self.add_part()
