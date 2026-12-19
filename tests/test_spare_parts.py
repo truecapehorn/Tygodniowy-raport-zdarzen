@@ -152,6 +152,33 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
 
+    def test_editing_assigned_part_updates_location_on_every_machine(self):
+        self.add_part(location="Półka A")
+        part = self.part()
+        target_id = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        get_db().commit()
+        self.client.post(f"/parts/{part['id']}/copy", data={"machine_id": target_id})
+
+        response = self.client.post(f"/parts/{part['id']}/edit", data={
+            "machine_id": target_id,
+            "name": part["name"],
+            "quantity": part["quantity"],
+            "min_quantity": part["min_quantity"],
+            "unit": part["unit"],
+            "location": "Półka B",
+        })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(get_db().execute(
+            "SELECT location FROM spare_parts WHERE id = ?", (part["id"],)
+        ).fetchone()["location"], "Półka B")
+        for machine_id in (self.machine, target_id):
+            with self.subTest(machine_id=machine_id):
+                page = self.client.get(f"/parts/machine/{machine_id}").get_data(as_text=True)
+                self.assertIn('data-location="Półka B"', page)
+
     def test_part_copy_rejects_machine_already_assigned(self):
         self.add_part()
         part_id = self.part()["id"]
