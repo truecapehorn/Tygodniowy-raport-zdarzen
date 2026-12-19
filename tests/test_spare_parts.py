@@ -64,10 +64,29 @@ class SparePartsTests(unittest.TestCase):
         response = self.client.get("/parts/new")
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
+        self.assertIn("/api/parts/duplicates?", page)
+        self.assertIn("Czy mimo to dodać ją jako osobną część?", page)
         self.assertGreater(page.index('id="part-image-zone"'), page.index('id="notes"'))
         self.assertIn('id="images" name="images" type="file" accept="image/*" multiple', page)
         self.assertIn("Array.from(event.dataTransfer.files)", page)
         self.assertIn("event.clipboardData?.files", page)
+
+    def test_part_duplicate_check_matches_normalized_name_or_sku(self):
+        self.add_part(sku="LOZ-6204")
+
+        by_name = self.client.get(
+            "/api/parts/duplicates", query_string={"name": "Lozysko", "sku": "OTHER"}
+        ).get_json()
+        by_sku = self.client.get(
+            "/api/parts/duplicates", query_string={"name": "Inna nazwa", "sku": "loz 6204"}
+        ).get_json()
+
+        self.assertEqual([row["id"] for row in by_name], [self.part()["id"]])
+        self.assertEqual([row["id"] for row in by_sku], [self.part()["id"]])
+        self.assertEqual(by_name[0]["machine_names"], "Prasa")
+        self.assertEqual(self.client.get(
+            "/api/parts/duplicates", query_string={"name": "Inna część", "sku": "OTHER"}
+        ).get_json(), [])
 
     def test_part_list_row_opens_full_details_with_permitted_actions(self):
         self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",

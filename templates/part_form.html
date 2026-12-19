@@ -6,7 +6,7 @@
 {% endmacro %}
 <div class="card">
     <div class="card-title">{{ 'Edycja części' if part else 'Nowa część zamienna' }}</div>
-    <form method="post" enctype="multipart/form-data" autocomplete="off" class="part-form">
+    <form id="part-form" method="post" enctype="multipart/form-data" autocomplete="off" class="part-form">
         <div class="part-form-row part-form-machine">
             <div class="field"><label for="machine_id">Maszyna *</label>
                 <select id="machine_id" name="machine_id" required>
@@ -53,8 +53,53 @@
             <button class="btn btn-outline btn-primary" type="submit">✔ Zapisz</button>
             <a class="btn btn-outline" href="{{ url_for('parts_list', machine_id=values.get('machine_id')|int) if values.get('machine_id')|int else url_for('parts_machines') }}">Anuluj</a>
         </div>
+        {% if not part %}<p id="part-duplicate-check-error" class="text-danger" role="alert" hidden></p>{% endif %}
     </form>
 </div>
+{% if not part %}
+<script>
+    (() => {
+        const form = document.getElementById('part-form');
+        const error = document.getElementById('part-duplicate-check-error');
+        form.addEventListener('submit', async event => {
+            if (form.dataset.duplicateConfirmed) return;
+            event.preventDefault();
+            error.hidden = true;
+
+            const name = form.elements.namedItem('name').value.trim();
+            const sku = form.elements.namedItem('sku').value.trim();
+            const params = new URLSearchParams({ name, sku });
+            try {
+                const response = await fetch(`/api/parts/duplicates?${params}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const duplicates = await response.json();
+                if (duplicates.length) {
+                    const shown = duplicates.slice(0, 5).map(part =>
+                        `• ${part.name}${part.sku ? ` [${part.sku}]` : ''} — ${part.quantity} ${part.unit}; maszyny: ${part.machine_names}`
+                    );
+                    if (duplicates.length > shown.length) {
+                        shown.push(`… oraz ${duplicates.length - shown.length} kolejnych wpisów.`);
+                    }
+                    const proceed = window.confirm(
+                        `Możliwa duplikacja: w katalogu znaleziono część o tej samej nazwie lub SKU:\n\n${shown.join('\n')}\n\nCzy mimo to dodać ją jako osobną część?`
+                    );
+                    if (!proceed) return;
+                }
+
+                form.dataset.duplicateConfirmed = 'true';
+                if (event.submitter instanceof HTMLButtonElement) {
+                    form.requestSubmit(event.submitter);
+                } else {
+                    form.requestSubmit();
+                }
+            } catch {
+                error.textContent = 'Nie udało się sprawdzić podobnych części. Spróbuj ponownie; część nie została zapisana.';
+                error.hidden = false;
+            }
+        });
+    })();
+</script>
+{% endif %}
 <script>
     (() => {
         const input = document.getElementById('images');

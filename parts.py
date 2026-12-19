@@ -150,6 +150,10 @@ def _header_key(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
 
 
+def _part_match_key(value: Any) -> str:
+    return _header_key(str(value).replace("Ł", "L").replace("ł", "l"))
+
+
 def _optional_text(value: Any) -> str | None:
     if value is None:
         return None
@@ -965,3 +969,30 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             ORDER BY own DESC, m.name COLLATE NOCASE, p.name COLLATE NOCASE
             """, (*key,)).fetchall()
         return jsonify([dict(row) for row in rows])
+
+    @app.route("/api/parts/duplicates")
+    def parts_duplicates_api():
+        """Find existing catalog entries with the same normalized name or SKU."""
+        name_key = _part_match_key(request.args.get("name", ""))
+        sku_key = _part_match_key(request.args.get("sku", ""))
+        if not name_key and not sku_key:
+            return jsonify([])
+
+        candidates = get_db().execute(
+            """
+            SELECT p.id, p.name, p.sku, p.quantity, p.unit,
+                   GROUP_CONCAT(DISTINCT m.name) AS machine_names
+            FROM spare_parts p
+            JOIN spare_part_machines pm ON pm.part_id = p.id
+            JOIN machines m ON m.id = pm.machine_id
+            GROUP BY p.id
+            ORDER BY p.name COLLATE NOCASE
+            """
+        ).fetchall()
+        matches = [
+            dict(row)
+            for row in candidates
+            if (name_key and _part_match_key(row["name"]) == name_key)
+            or (sku_key and _part_match_key(row["sku"] or "") == sku_key)
+        ]
+        return jsonify(matches)
