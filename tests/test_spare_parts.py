@@ -114,6 +114,41 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn('type="submit">Usuń</button>', modal)
         self.assertIn('id="part-modal-edit" href="#">Edytuj</a>', modal)
 
+    def test_parts_catalog_lists_assignments_and_filters_parts(self):
+        self.add_part(quantity=1, minimum=1, sku="LOZ-6204", category="Łożyska",
+                      location="Magazyn A", notes="Zapas krytyczny")
+        low_stock_part_id = self.part()["id"]
+        second_machine = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        get_db().execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+            (low_stock_part_id, second_machine),
+        )
+        get_db().commit()
+        self.client.post("/parts/new", data={
+            "machine_id": second_machine, "name": "Pasek", "quantity": 8,
+            "min_quantity": 1, "sku": "BELT-7",
+        })
+
+        page = self.client.get("/parts/list").get_data(as_text=True)
+
+        self.assertIn("Części zamienne — maszyny", page)
+        self.assertIn("Części zamienne — lista", page)
+        self.assertIn('aria-current="page">Części zamienne — lista</a>', page)
+        self.assertIn("Nazwa</th><th>Maszyna</th><th>Kod / SKU", page)
+        self.assertIn('data-machine="Prasa · P1 · S1, Tokarka · T1 · S2"', page)
+        self.assertIn('data-sku="LOZ-6204"', page)
+        self.assertIn('id="part-details-modal"', page)
+        self.assertIn('id="part-modal-edit"', page)
+
+        machine_filter = self.client.get("/parts/list", query_string={"q": "Tokarka"}).get_data(as_text=True)
+        self.assertIn("Łożysko", machine_filter)
+        self.assertIn("Pasek", machine_filter)
+        low_filter = self.client.get("/parts/list", query_string={"low": "1"}).get_data(as_text=True)
+        self.assertIn("Łożysko", low_filter)
+        self.assertNotIn(">Pasek</td>", low_filter)
+
     def test_part_copy_assigns_same_part_and_shared_stock_to_another_machine(self):
         self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",
                       location="Magazyn A", notes="Zapas krytyczny",

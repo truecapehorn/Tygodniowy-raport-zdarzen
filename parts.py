@@ -744,6 +744,50 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             ]
         return render_template("parts_machines.html", machines=machines, query=query)
 
+    @app.route("/parts/list")
+    def parts_catalog():
+        query = request.args.get("q", "").strip()
+        low_only = request.args.get("low") == "1"
+        rows = get_db().execute(
+            """
+            SELECT p.*,
+                   (
+                       SELECT GROUP_CONCAT(machine_label, ', ')
+                       FROM (
+                           SELECT m.name || ' · ' || m.machine_type || ' · ' || m.serial_number
+                                  AS machine_label
+                           FROM spare_part_machines pm
+                           JOIN machines m ON m.id = pm.machine_id
+                           WHERE pm.part_id = p.id
+                           ORDER BY m.name COLLATE NOCASE, m.serial_number COLLATE NOCASE
+                       )
+                   ) AS machine_names
+            FROM spare_parts p
+            ORDER BY p.name COLLATE NOCASE, p.id
+            """
+        ).fetchall()
+        images_by_part: dict[int, list[sqlite3.Row]] = {}
+        if rows:
+            placeholders = ", ".join("?" for _ in rows)
+            for image in get_db().execute(
+                f"SELECT id, part_id FROM spare_part_images WHERE part_id IN ({placeholders}) ORDER BY id",
+                [row["id"] for row in rows],
+            ):
+                images_by_part.setdefault(image["part_id"], []).append(image)
+        needle = query.casefold()
+        parts = [
+            {**dict(part), "images": images_by_part.get(part["id"], [])}
+            for part in rows
+            if (not needle or needle in " ".join(
+                str(part[field] or "")
+                for field in ("name", "sku", "category", "notes", "location", "machine_names")
+            ).casefold())
+            and (not low_only or is_low(part))
+        ]
+        return render_template(
+            "parts_catalog.html", parts=parts, query=query, low_only=low_only, **rights()
+        )
+
     @app.route("/parts/machine/<int:machine_id>")
     def parts_list(machine_id: int):
         machine = machine_or_404(machine_id)
