@@ -93,6 +93,8 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn('id="delete-selected-images"', page)
         self.assertIn("Usuń zaznaczone zdjęcia", page)
         self.assertIn("aria-checked=\"false\"", page)
+        self.assertIn("btn-sm part-delete-images-button", page)
+        self.assertRegex(page, r'id="delete-selected-images"[^>]*hidden')
 
         response = self.client.delete(f"/api/parts/{part_id}/images/{images[0]['id']}")
         self.assertEqual(response.status_code, 200)

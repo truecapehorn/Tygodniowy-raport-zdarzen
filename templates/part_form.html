@@ -47,7 +47,7 @@
                 {% endfor %}
             </div>
             {% if part %}
-            <button id="delete-selected-images" class="btn btn-danger part-delete-images-button" type="button" hidden>
+            <button id="delete-selected-images" class="btn btn-danger btn-sm part-delete-images-button" type="button" hidden>
                 Usuń zaznaczone zdjęcia
             </button>
             {% endif %}
@@ -128,6 +128,7 @@
                     ? 'Usuń zaznaczone zdjęcie'
                     : `Usuń zaznaczone zdjęcia (${count})`;
             };
+            updateDeleteButton();
             existingPreviews.forEach(preview => {
                 preview.addEventListener('click', () => {
                     setSelected(preview);

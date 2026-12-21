@@ -1494,7 +1494,8 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .part-image-selected-mark { display: none; position: absolute; right: 8px; top: 8px; width: 24px; height: 24px;
     align-items: center; justify-content: center; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; }
 .existing-image.selected .part-image-selected-mark { display: flex; }
-.part-delete-images-button { margin-top: .75rem; }
+.part-delete-images-button { width: fit-content; margin-top: .75rem; }
+.part-delete-images-button[hidden] { display: none !important; }
 @media (max-width: 900px) {
     .part-form-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .part-form-stock { grid-template-columns: repeat(3, minmax(0, 1fr)); }
