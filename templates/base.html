@@ -109,6 +109,11 @@
             menuToggle.addEventListener('click', () => {
                 setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true');
             });
+            document.getElementById('theme-toggle').addEventListener('click', () => {
+                if (!mobileNavigation.matches) return;
+                setMenuOpen(false);
+                menuToggle.focus();
+            });
             navbar.querySelectorAll('.navbar-links a').forEach((link) => {
                 link.addEventListener('click', () => setMenuOpen(false));
             });
