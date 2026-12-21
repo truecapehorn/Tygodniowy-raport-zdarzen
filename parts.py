@@ -1028,6 +1028,34 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             abort(404)
         return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), image["filename"])
 
+    @app.route("/api/parts/<int:part_id>/images/<int:image_id>", methods=["DELETE"])
+    def delete_part_image_api(part_id: int, image_id: int):
+        require("can_edit_records")
+        part = part_or_404(part_id)
+        db = get_db()
+        image = db.execute(
+            "SELECT id, filename FROM spare_part_images WHERE id = ? AND part_id = ?",
+            (image_id, part_id),
+        ).fetchone()
+        if image is None:
+            abort(404)
+        with db:
+            db.execute(
+                "DELETE FROM spare_part_images WHERE id = ? AND part_id = ?",
+                (image_id, part_id),
+            )
+            first_image = db.execute(
+                "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id LIMIT 1",
+                (part_id,),
+            ).fetchone()
+            db.execute(
+                "UPDATE spare_parts SET image = ?, updated_at = ? WHERE id = ?",
+                (first_image["filename"] if first_image else None, _now(), part_id),
+            )
+        delete_image(app.config["UPLOAD_DIR"], image["filename"])
+        log("update_part", f"Usunięto zdjęcie części „{part['name']}”.", part_id)
+        return jsonify({"deleted": True, "image_id": image_id})
+
     @app.route("/api/parts")
     def parts_api():
         """Katalog do wyboru w rekordzie; części wskazanej maszyny na początku."""

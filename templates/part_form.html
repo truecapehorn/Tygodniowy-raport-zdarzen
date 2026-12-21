@@ -39,14 +39,18 @@
             <p id="part-image-status" class="text-muted text-sm" role="status">Możesz też wkleić zdjęcia ze schowka (Ctrl+V).</p>
             <div class="part-image-previews">
                 {% for image in images %}
-                <div class="part-image-preview">
-                    <a href="{{ url_for('part_image_by_id', part_id=part.id, image_id=image.id) }}" target="_blank" rel="noopener">
-                        <img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=part.id, image_id=image.id) }}" alt="Zdjęcie części">
-                    </a>
-                    <label><input type="checkbox" name="remove_images" value="{{ image.id }}"> Usuń</label>
+                <div class="part-image-preview existing-image" role="checkbox" aria-checked="false" tabindex="0"
+                     data-image-id="{{ image.id }}" title="Kliknij, aby zaznaczyć zdjęcie">
+                    <img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=part.id, image_id=image.id) }}" alt="Zdjęcie części">
+                    <span class="part-image-selected-mark" aria-hidden="true">✓</span>
                 </div>
                 {% endfor %}
             </div>
+            {% if part %}
+            <button id="delete-selected-images" class="btn btn-danger part-delete-images-button" type="button" hidden>
+                Usuń zaznaczone zdjęcia
+            </button>
+            {% endif %}
             <div id="image-previews" class="part-image-previews" aria-live="polite"></div>
         </div>
         <div class="part-toolbar">
@@ -106,8 +110,60 @@
         const zone = document.getElementById('part-image-zone');
         const previews = document.getElementById('image-previews');
         const status = document.getElementById('part-image-status');
+        const deleteButton = document.getElementById('delete-selected-images');
         let pendingFiles = [];
         let previewUrls = [];
+
+        if (deleteButton) {
+            const existingPreviews = document.querySelectorAll('.existing-image');
+            const setSelected = preview => {
+                const selected = preview.getAttribute('aria-checked') !== 'true';
+                preview.setAttribute('aria-checked', selected ? 'true' : 'false');
+                preview.classList.toggle('selected', selected);
+            };
+            const updateDeleteButton = () => {
+                const count = document.querySelectorAll('.existing-image[aria-checked="true"]').length;
+                deleteButton.hidden = count === 0;
+                deleteButton.textContent = count === 1
+                    ? 'Usuń zaznaczone zdjęcie'
+                    : `Usuń zaznaczone zdjęcia (${count})`;
+            };
+            existingPreviews.forEach(preview => {
+                preview.addEventListener('click', () => {
+                    setSelected(preview);
+                    updateDeleteButton();
+                });
+                preview.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelected(preview);
+                        updateDeleteButton();
+                    }
+                });
+            });
+            deleteButton.addEventListener('click', async () => {
+                const selected = Array.from(document.querySelectorAll('.existing-image[aria-checked="true"]'));
+                if (!selected.length) return;
+                deleteButton.disabled = true;
+                deleteButton.textContent = 'Usuwanie...';
+                let deletedCount = 0;
+                for (const preview of selected) {
+                    const response = await fetch(
+                        `/api/parts/{{ part.id }}/images/${encodeURIComponent(preview.dataset.imageId)}`,
+                        { method: 'DELETE' }
+                    );
+                    if (response.ok) {
+                        preview.remove();
+                        deletedCount += 1;
+                    }
+                }
+                status.textContent = deletedCount
+                    ? `Usunięto zdjęcia: ${deletedCount}`
+                    : 'Nie udało się usunąć zdjęć.';
+                deleteButton.disabled = false;
+                deleteButton.hidden = true;
+            });
+        }
 
         function addImages(files) {
             const validFiles = files.filter(file => !file.type || file.type.startsWith('image/'));

@@ -71,6 +71,38 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn("Array.from(event.dataTransfer.files)", page)
         self.assertIn("event.clipboardData?.files", page)
 
+    def test_existing_images_can_be_selected_and_deleted_in_edit_form(self):
+        self.client.post("/parts/new", data={
+            "machine_id": self.machine,
+            "name": "Łożysko",
+            "quantity": 10,
+            "min_quantity": 2,
+            "images": [
+                (io.BytesIO(PNG), "pierwsze.png"),
+                (io.BytesIO(PNG), "drugie.png"),
+            ],
+        }, content_type="multipart/form-data")
+        part_id = self.part()["id"]
+        images = get_db().execute(
+            "SELECT id, filename FROM spare_part_images WHERE part_id = ? ORDER BY id",
+            (part_id,),
+        ).fetchall()
+
+        page = self.client.get(f"/parts/{part_id}/edit").get_data(as_text=True)
+        self.assertIn('class="part-image-preview existing-image"', page)
+        self.assertIn('id="delete-selected-images"', page)
+        self.assertIn("Usuń zaznaczone zdjęcia", page)
+        self.assertIn("aria-checked=\"false\"", page)
+
+        response = self.client.delete(f"/api/parts/{part_id}/images/{images[0]['id']}")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["deleted"])
+        remaining = get_db().execute(
+            "SELECT id, filename FROM spare_part_images WHERE part_id = ?",
+            (part_id,),
+        ).fetchall()
+        self.assertEqual([row["id"] for row in remaining], [images[1]["id"]])
+
     def test_part_duplicate_check_matches_normalized_name_or_sku(self):
         self.add_part(sku="LOZ-6204")
 
