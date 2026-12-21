@@ -20,7 +20,13 @@
                     </label>
                     {% endfor %}
                 </div>
-                <p class="text-muted text-sm">Zaznacz wszystkie maszyny, do których ma być przypisana ta część.</p>
+                <p class="text-muted text-sm">
+                    {% if part %}
+                    Lista pokazuje aktualne przypisania. Nowe maszyny dodasz przyciskiem „Przypisz do maszyny” w szczegółach części.
+                    {% else %}
+                    Zaznacz wszystkie maszyny, do których ma być przypisana ta część.
+                    {% endif %}
+                </p>
             </fieldset>
         </div>
         <div class="part-form-row part-form-details">
