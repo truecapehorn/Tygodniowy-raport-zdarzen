@@ -10,10 +10,11 @@
             <legend>Maszyna docelowa *</legend>
             {{ machine_picker(
                 machines, [], input_name='machine_id', multiple=false,
-                picker_id='copy-machine', confirm_label='Wybierz'
+                picker_id='copy-machine', confirm_label='Wybierz',
+                disabled_ids=assigned_machine_ids
             ) }}
         </fieldset>
-        {% if not machines %}
+        {% if not machines or machines|rejectattr('id', 'in', assigned_machine_ids)|list|length == 0 %}
         <p class="text-muted">Brak innych maszyn, do których można przypisać tę część.</p>
         {% endif %}
         <div class="part-toolbar">

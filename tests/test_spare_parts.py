@@ -322,6 +322,28 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
 
+    def test_part_copy_picker_shows_assigned_machines_as_disabled(self):
+        self.add_part()
+        part_id = self.part()["id"]
+        assigned_machine = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        available_machine = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Frezarka', 'F1', 'S3')"
+        ).lastrowid
+        get_db().execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+            (part_id, assigned_machine),
+        )
+        get_db().commit()
+
+        page = self.client.get(f"/parts/{part_id}/copy").get_data(as_text=True)
+
+        self.assertRegex(page, rf'value="{self.machine}"[^>]*disabled')
+        self.assertRegex(page, rf'value="{assigned_machine}"[^>]*disabled')
+        self.assertRegex(page, rf'value="{available_machine}"[^>]*>')
+        self.assertEqual(page.count("Już przypisana"), 2)
+
     def test_editing_assigned_part_updates_location_on_every_machine(self):
         self.add_part(location="Półka A")
         part = self.part()

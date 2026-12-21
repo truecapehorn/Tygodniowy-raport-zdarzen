@@ -1489,7 +1489,9 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
     overflow-y: auto; padding: .75rem 1rem; }
 .machine-picker-option { display: flex; align-items: center; gap: .65rem; padding: .45rem .6rem;
     border-radius: 6px; cursor: pointer; }
-.machine-picker-option:hover { background: var(--bg-card-alt); }
+.machine-picker-option:not(.machine-picker-option-disabled):hover { background: var(--bg-card-alt); }
+.machine-picker-option-disabled { color: var(--muted); cursor: not-allowed; }
+.machine-picker-status { margin-left: auto; font-size: .8rem; }
 .machine-picker-option[hidden] { display: none; }
 .machine-picker-option input { margin: 0; }
 .machine-picker-actions { display: flex; justify-content: flex-end; gap: .5rem;

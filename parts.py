@@ -994,14 +994,14 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         db = get_db()
         machines = db.execute(
             "SELECT id, name, machine_type, serial_number FROM machines "
-            """
-            WHERE id != ? AND id NOT IN (
-                SELECT machine_id FROM spare_part_machines WHERE part_id = ?
-            )
-            ORDER BY name COLLATE NOCASE
-            """,
-            (part["machine_id"], part_id),
+            "ORDER BY name COLLATE NOCASE"
         ).fetchall()
+        assigned_machine_ids = {
+            row["machine_id"] for row in db.execute(
+                "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part_id,)
+            )
+        }
+        assigned_machine_ids.add(part["machine_id"])
         if request.method == "POST":
             target_id = request.form.get("machine_id", type=int)
             target = db.execute("SELECT * FROM machines WHERE id = ?", (target_id,)).fetchone()
@@ -1011,7 +1011,10 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             ).fetchone()
             if target is None or target_id == part["machine_id"] or already_assigned:
                 flash("Wybierz maszynę, do której ta część nie jest jeszcze przypisana.", "error")
-                return render_template("part_copy.html", part=part, machines=machines), 400
+                return render_template(
+                    "part_copy.html", part=part, machines=machines,
+                    assigned_machine_ids=assigned_machine_ids,
+                ), 400
 
             with db:
                 db.execute(
@@ -1022,7 +1025,10 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             flash("Część została przypisana.", "success")
             return redirect(url_for("parts_list", machine_id=target_id))
 
-        return render_template("part_copy.html", part=part, machines=machines)
+        return render_template(
+            "part_copy.html", part=part, machines=machines,
+            assigned_machine_ids=assigned_machine_ids,
+        )
 
     @app.route("/parts/<int:part_id>/stock", methods=["POST"])
     def part_stock(part_id: int):
