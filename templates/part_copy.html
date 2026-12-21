@@ -4,21 +4,18 @@
 {% from "_machine_picker.html" import machine_picker %}
 <div class="card">
     <div class="card-title">Przypisanie części: {{ part.name }}</div>
-    <p class="text-muted">Część nie zostanie skopiowana. Maszyny będą korzystać z tego samego stanu magazynowego.</p>
+    <p class="text-muted">Część nie zostanie skopiowana. Maszyny będą korzystać z tego samego stanu magazynowego. Odznaczenie maszyny usunie jej przypisanie.</p>
     <form method="post" class="part-form">
+        <input type="hidden" name="machine_assignments" value="1">
         <fieldset class="field part-machine-assignment">
-            <legend>Maszyna docelowa *</legend>
+            <legend>Maszyny *</legend>
             {{ machine_picker(
-                machines, [], input_name='machine_id', multiple=false,
-                picker_id='copy-machine', confirm_label='Wybierz',
-                disabled_ids=assigned_machine_ids
+                machines, selected_machine_ids,
+                picker_id='copy-machine', confirm_label='Zastosuj'
             ) }}
         </fieldset>
-        {% if not machines or machines|rejectattr('id', 'in', assigned_machine_ids)|list|length == 0 %}
-        <p class="text-muted">Brak innych maszyn, do których można przypisać tę część.</p>
-        {% endif %}
         <div class="part-toolbar">
-            <button class="btn btn-outline btn-primary" type="submit" {% if not machines %}disabled{% endif %}>Przypisz część</button>
+            <button class="btn btn-outline btn-primary" type="submit" {% if not machines %}disabled{% endif %}>Zapisz przypisanie</button>
             <a class="btn btn-outline" href="{{ url_for('parts_list', machine_id=part.machine_id) }}">Anuluj</a>
         </div>
     </form>

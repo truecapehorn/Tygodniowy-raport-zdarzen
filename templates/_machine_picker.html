@@ -1,8 +1,8 @@
-{% macro machine_picker(machines, selected_ids, input_name='machine_ids', multiple=true, picker_id='machine-picker', confirm_label='Zastosuj', disabled_ids=[]) %}
+{% macro machine_picker(machines, selected_ids, input_name='machine_ids', multiple=true, picker_id='machine-picker', confirm_label='Zastosuj') %}
 <div class="machine-picker-widget" data-multiple="{{ 'true' if multiple else 'false' }}">
     <button id="{{ picker_id }}-open" class="btn btn-outline machine-picker-open" type="button"
             aria-haspopup="dialog" aria-controls="{{ picker_id }}-dialog" aria-expanded="false"
-            {% if not machines or machines|rejectattr('id', 'in', disabled_ids)|list|length == 0 %}disabled{% endif %}>
+            {% if not machines %}disabled{% endif %}>
         {% if multiple %}Wybierz maszyny ({{ selected_ids|length }}){% elif selected_ids %}Zmień maszynę{% else %}Wybierz maszynę{% endif %}
     </button>
     <div id="{{ picker_id }}-summary" class="machine-picker-summary" aria-live="polite">
@@ -20,12 +20,10 @@
         </div>
         <div class="machine-picker-options" role="group" aria-label="Dostępne maszyny">
             {% for machine in machines %}
-            <label class="machine-picker-option{% if machine.id in disabled_ids %} machine-picker-option-disabled{% endif %}">
+            <label class="machine-picker-option">
                 <input type="{{ 'checkbox' if multiple else 'radio' }}" name="{{ input_name }}"
-                       value="{{ machine.id }}" {% if machine.id in selected_ids %}checked{% endif %}
-                       {% if machine.id in disabled_ids %}disabled{% endif %}>
+                       value="{{ machine.id }}" {% if machine.id in selected_ids %}checked{% endif %}>
                 <span>{{ machine.name }} · {{ machine.machine_type }} · {{ machine.serial_number }}</span>
-                {% if machine.id in disabled_ids %}<span class="machine-picker-status">Już przypisana</span>{% endif %}
             </label>
             {% endfor %}
         </div>

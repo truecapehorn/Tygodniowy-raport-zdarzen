@@ -1002,18 +1002,78 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             )
         }
         assigned_machine_ids.add(part["machine_id"])
+        selected_machine_ids = set(assigned_machine_ids)
         if request.method == "POST":
+            if "machine_assignments" in request.form:
+                raw_machine_ids = request.form.getlist("machine_ids")
+                try:
+                    selected_machine_ids = list(dict.fromkeys(int(raw_id) for raw_id in raw_machine_ids))
+                except ValueError:
+                    flash("Nieprawidłowe przypisanie maszyny.", "error")
+                    return render_template(
+                        "part_copy.html", part=part, machines=machines,
+                        selected_machine_ids=selected_machine_ids,
+                    ), 400
+                if not selected_machine_ids or any(machine_id <= 0 for machine_id in selected_machine_ids):
+                    flash("Przypisz część co najmniej do jednej maszyny.", "error")
+                    return render_template(
+                        "part_copy.html", part=part, machines=machines,
+                        selected_machine_ids=selected_machine_ids,
+                    ), 400
+                placeholders = ", ".join("?" for _ in selected_machine_ids)
+                selected_machine_id_set = set(selected_machine_ids)
+                valid_machine_ids = {
+                    row["id"] for row in db.execute(
+                        f"SELECT id FROM machines WHERE id IN ({placeholders})",
+                        selected_machine_ids,
+                    )
+                }
+                if valid_machine_ids != selected_machine_id_set:
+                    flash("Wybierz istniejące maszyny.", "error")
+                    return render_template(
+                        "part_copy.html", part=part, machines=machines,
+                        selected_machine_ids=selected_machine_ids,
+                    ), 400
+
+                primary_machine_id = (
+                    part["machine_id"]
+                    if part["machine_id"] in selected_machine_id_set
+                    else selected_machine_ids[0]
+                )
+                with db:
+                    db.execute(
+                        "UPDATE spare_parts SET machine_id = ? WHERE id = ?",
+                        (primary_machine_id, part_id),
+                    )
+                    db.execute("DELETE FROM spare_part_machines WHERE part_id = ?", (part_id,))
+                    db.executemany(
+                        "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                        [(part_id, machine_id) for machine_id in selected_machine_ids],
+                    )
+                machine_names = [
+                    machine["name"] for machine in machines
+                    if machine["id"] in selected_machine_ids
+                ]
+                log(
+                    "assign_part",
+                    f"Zaktualizowano przypisania części „{part['name']}”: {', '.join(machine_names)}.",
+                    part_id,
+                )
+                flash("Przypisania części zostały zapisane.", "success")
+                added_machine_ids = selected_machine_id_set - assigned_machine_ids
+                redirect_machine_id = next(
+                    (machine_id for machine_id in selected_machine_ids if machine_id in added_machine_ids),
+                    primary_machine_id,
+                )
+                return redirect(url_for("parts_list", machine_id=redirect_machine_id))
+
             target_id = request.form.get("machine_id", type=int)
             target = db.execute("SELECT * FROM machines WHERE id = ?", (target_id,)).fetchone()
-            already_assigned = db.execute(
-                "SELECT 1 FROM spare_part_machines WHERE part_id = ? AND machine_id = ?",
-                (part_id, target_id),
-            ).fetchone()
-            if target is None or target_id == part["machine_id"] or already_assigned:
+            if target is None or target_id in assigned_machine_ids:
                 flash("Wybierz maszynę, do której ta część nie jest jeszcze przypisana.", "error")
                 return render_template(
                     "part_copy.html", part=part, machines=machines,
-                    assigned_machine_ids=assigned_machine_ids,
+                    selected_machine_ids=selected_machine_ids,
                 ), 400
 
             with db:
@@ -1027,7 +1087,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
         return render_template(
             "part_copy.html", part=part, machines=machines,
-            assigned_machine_ids=assigned_machine_ids,
+            selected_machine_ids=selected_machine_ids,
         )
 
     @app.route("/parts/<int:part_id>/stock", methods=["POST"])

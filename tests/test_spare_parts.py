@@ -278,10 +278,14 @@ class SparePartsTests(unittest.TestCase):
         form = self.client.get(f"/parts/{original['id']}/copy")
         self.assertEqual(form.status_code, 200)
         form_page = form.get_data(as_text=True)
-        self.assertIn(f'type="radio" name="machine_id"', form_page)
+        self.assertIn(f'type="checkbox" name="machine_ids"', form_page)
+        self.assertRegex(form_page, rf'name="machine_ids"\s+value="{self.machine}"\s+checked')
         self.assertIn(f'value="{target_id}"', form_page)
         self.assertIn('id="copy-machine-dialog" class="machine-picker-dialog"', form_page)
-        response = self.client.post(f"/parts/{original['id']}/copy", data={"machine_id": target_id})
+        response = self.client.post(f"/parts/{original['id']}/copy", data={
+            "machine_assignments": "1",
+            "machine_ids": [str(self.machine), str(target_id)],
+        })
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, f"/parts/machine/{target_id}")
 
@@ -322,7 +326,7 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(get_db().execute("SELECT COUNT(*) FROM spare_parts").fetchone()[0], 1)
 
-    def test_part_copy_picker_shows_assigned_machines_as_disabled(self):
+    def test_part_copy_picker_shows_assigned_machines_selected_and_allows_unassigning(self):
         self.add_part()
         part_id = self.part()["id"]
         assigned_machine = get_db().execute(
@@ -339,10 +343,41 @@ class SparePartsTests(unittest.TestCase):
 
         page = self.client.get(f"/parts/{part_id}/copy").get_data(as_text=True)
 
-        self.assertRegex(page, rf'value="{self.machine}"[^>]*disabled')
-        self.assertRegex(page, rf'value="{assigned_machine}"[^>]*disabled')
+        self.assertRegex(page, rf'value="{self.machine}"\s+checked')
+        self.assertRegex(page, rf'value="{assigned_machine}"\s+checked')
         self.assertRegex(page, rf'value="{available_machine}"[^>]*>')
-        self.assertEqual(page.count("Już przypisana"), 2)
+        self.assertNotIn("disabled", page[page.index('id="copy-machine-dialog"'):])
+
+        response = self.client.post(f"/parts/{part_id}/copy", data={
+            "machine_assignments": "1",
+            "machine_ids": [str(self.machine), str(available_machine)],
+        })
+
+        self.assertEqual(response.status_code, 302)
+        assigned_ids = get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ? ORDER BY machine_id",
+            (part_id,),
+        ).fetchall()
+        self.assertEqual([row["machine_id"] for row in assigned_ids], [self.machine, available_machine])
+        self.assertEqual(
+            get_db().execute("SELECT machine_id FROM spare_parts WHERE id = ?", (part_id,)).fetchone()[0],
+            self.machine,
+        )
+
+    def test_part_copy_requires_at_least_one_machine_assignment(self):
+        self.add_part()
+        part_id = self.part()["id"]
+
+        response = self.client.post(f"/parts/{part_id}/copy", data={
+            "machine_assignments": "1",
+        })
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Przypisz część co najmniej do jednej maszyny.", response.get_data(as_text=True))
+        assigned_ids = get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part_id,)
+        ).fetchall()
+        self.assertEqual([row["machine_id"] for row in assigned_ids], [self.machine])
 
     def test_editing_assigned_part_updates_location_on_every_machine(self):
         self.add_part(location="Półka A")
