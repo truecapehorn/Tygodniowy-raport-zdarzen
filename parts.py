@@ -873,10 +873,6 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 }
                 if valid_machine_ids != set(submitted_machine_ids):
                     raise ValueError("Wybierz istniejące maszyny.")
-                if part and assignment_editor and not set(submitted_machine_ids) <= current_machine_ids:
-                    raise ValueError(
-                        "Nowe przypisania dodaj przyciskiem „Przypisz do maszyny” w szczegółach części."
-                    )
                 if part and not assignment_editor:
                     submitted_machine_ids = list(dict.fromkeys([
                         part["machine_id"],
@@ -972,22 +968,10 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 for filename in new_images:
                     delete_image(app.config["UPLOAD_DIR"], filename)
                 flash(str(exc), "error")
-        if part:
-            machines = db.execute(
-                """
-                SELECT id, name, machine_type, serial_number FROM machines
-                WHERE id IN (
-                    SELECT machine_id FROM spare_part_machines WHERE part_id = ?
-                ) OR id = ?
-                ORDER BY name COLLATE NOCASE
-                """,
-                (part["id"], part["machine_id"]),
-            ).fetchall()
-        else:
-            machines = db.execute(
-                "SELECT id, name, machine_type, serial_number FROM machines "
-                "ORDER BY name COLLATE NOCASE"
-            ).fetchall()
+        machines = db.execute(
+            "SELECT id, name, machine_type, serial_number FROM machines "
+            "ORDER BY name COLLATE NOCASE"
+        ).fetchall()
         images = image_rows(db, part["id"]) if part else []
         return render_template("part_form.html", part=part, values=values, machines=machines,
                                selected_machine_ids=selected_machine_ids, images=images)

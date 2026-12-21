@@ -60,7 +60,7 @@ class SparePartsTests(unittest.TestCase):
         self.client.post(f"/parts/{part_id}/delete")
         self.assertIsNone(self.part())
 
-    def test_edit_form_shows_only_assigned_machines_and_can_remove_one(self):
+    def test_edit_form_searchable_picker_lists_all_machines_and_saves_selection(self):
         self.add_part()
         part_id = self.part()["id"]
         second_machine = get_db().execute(
@@ -76,6 +76,9 @@ class SparePartsTests(unittest.TestCase):
         get_db().commit()
 
         page = self.client.get(f"/parts/{part_id}/edit").get_data(as_text=True)
+        self.assertIn('id="machine-picker" class="part-machine-picker"', page)
+        self.assertIn('id="machine-picker-search" type="search"', page)
+        self.assertIn("Wpisz nazwę, typ lub numer seryjny", page)
         self.assertRegex(
             page,
             rf'<input type="checkbox" name="machine_ids" value="{self.machine}"\s+checked>',
@@ -84,13 +87,15 @@ class SparePartsTests(unittest.TestCase):
             page,
             rf'<input type="checkbox" name="machine_ids" value="{second_machine}"\s+checked>',
         )
-        self.assertNotIn(f'name="machine_ids" value="{third_machine}"', page)
-        self.assertIn("Lista pokazuje aktualne przypisania.", page)
-        self.assertIn("Nowe maszyny dodasz przyciskiem", page)
+        self.assertRegex(
+            page,
+            rf'<input type="checkbox" name="machine_ids" value="{third_machine}"\s*>',
+        )
+        self.assertIn("Lista zawiera wszystkie maszyny.", page)
 
         response = self.client.post(f"/parts/{part_id}/edit", data={
             "machine_assignments": "1",
-            "machine_ids": str(second_machine),
+            "machine_ids": [str(second_machine), str(third_machine)],
             "name": "Łożysko",
             "quantity": "10",
             "min_quantity": "2",
@@ -101,31 +106,8 @@ class SparePartsTests(unittest.TestCase):
             "SELECT machine_id FROM spare_part_machines WHERE part_id = ? ORDER BY machine_id",
             (part_id,),
         ).fetchall()
-        self.assertEqual([row["machine_id"] for row in assigned], [second_machine])
+        self.assertEqual([row["machine_id"] for row in assigned], [second_machine, third_machine])
         self.assertEqual(self.part()["machine_id"], second_machine)
-
-    def test_edit_form_requires_assigning_new_machines_through_part_copy(self):
-        self.add_part()
-        part_id = self.part()["id"]
-        second_machine = get_db().execute(
-            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
-        ).lastrowid
-        get_db().commit()
-
-        response = self.client.post(f"/parts/{part_id}/edit", data={
-            "machine_assignments": "1",
-            "machine_ids": [str(self.machine), str(second_machine)],
-            "name": "Łożysko",
-            "quantity": "10",
-            "min_quantity": "2",
-        })
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("Nowe przypisania dodaj przyciskiem", response.get_data(as_text=True))
-        assigned = get_db().execute(
-            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part_id,)
-        ).fetchall()
-        self.assertEqual([row["machine_id"] for row in assigned], [self.machine])
 
     def test_edit_form_rejects_removing_all_machine_assignments(self):
         self.add_part()
