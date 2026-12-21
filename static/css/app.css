@@ -1469,6 +1469,12 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .part-form .field > input:not([type="file"]),
 .part-form .field > select,
 .part-form .field > textarea { background: var(--bg-card-alt); }
+.part-machine-assignment { min-width: 0; border: 0; padding: 0; }
+.part-machine-assignment legend { margin-bottom: .4rem; font-weight: 600; }
+.part-machine-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.part-machine-option { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .6rem;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card-alt); cursor: pointer; }
+.part-machine-option input { margin: 0; }
 .part-form-description textarea { min-height: 78px; }
 .part-image-field { margin-bottom: .75rem; }
 .part-image-dropzone {

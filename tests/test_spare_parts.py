@@ -60,6 +60,66 @@ class SparePartsTests(unittest.TestCase):
         self.client.post(f"/parts/{part_id}/delete")
         self.assertIsNone(self.part())
 
+    def test_edit_form_can_replace_machine_assignments(self):
+        self.add_part()
+        part_id = self.part()["id"]
+        second_machine = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Tokarka', 'T1', 'S2')"
+        ).lastrowid
+        third_machine = get_db().execute(
+            "INSERT INTO machines(name, machine_type, serial_number) VALUES ('Frezarka', 'F1', 'S3')"
+        ).lastrowid
+        get_db().execute(
+            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+            (part_id, second_machine),
+        )
+        get_db().commit()
+
+        page = self.client.get(f"/parts/{part_id}/edit").get_data(as_text=True)
+        self.assertRegex(
+            page,
+            rf'<input type="checkbox" name="machine_ids" value="{self.machine}"\s+checked>',
+        )
+        self.assertRegex(
+            page,
+            rf'<input type="checkbox" name="machine_ids" value="{second_machine}"\s+checked>',
+        )
+        self.assertIn(f'name="machine_ids" value="{third_machine}"', page)
+
+        response = self.client.post(f"/parts/{part_id}/edit", data={
+            "machine_assignments": "1",
+            "machine_ids": [str(second_machine), str(third_machine)],
+            "name": "Łożysko",
+            "quantity": "10",
+            "min_quantity": "2",
+        })
+
+        self.assertEqual(response.status_code, 302)
+        assigned = get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ? ORDER BY machine_id",
+            (part_id,),
+        ).fetchall()
+        self.assertEqual([row["machine_id"] for row in assigned], [second_machine, third_machine])
+        self.assertEqual(self.part()["machine_id"], second_machine)
+
+    def test_edit_form_rejects_removing_all_machine_assignments(self):
+        self.add_part()
+        part_id = self.part()["id"]
+
+        response = self.client.post(f"/parts/{part_id}/edit", data={
+            "machine_assignments": "1",
+            "name": "Łożysko",
+            "quantity": "10",
+            "min_quantity": "2",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Przypisz część co najmniej do jednej maszyny.", response.get_data(as_text=True))
+        assigned = get_db().execute(
+            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part_id,)
+        ).fetchall()
+        self.assertEqual([row["machine_id"] for row in assigned], [self.machine])
+
     def test_part_form_places_image_dropzone_after_description(self):
         response = self.client.get("/parts/new")
         self.assertEqual(response.status_code, 200)
@@ -280,6 +340,7 @@ class SparePartsTests(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f"/parts/machine/{target_id}")
         self.assertEqual(get_db().execute(
             "SELECT location FROM spare_parts WHERE id = ?", (part["id"],)
         ).fetchone()["location"], "Półka B")

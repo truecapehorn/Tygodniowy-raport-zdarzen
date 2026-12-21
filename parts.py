@@ -822,16 +822,69 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         db = get_db()
         values: Any = dict(part) if part else {"machine_id": machine_id, "quantity": 0,
                                                "min_quantity": 0, "unit": "szt."}
+        selected_machine_ids = (
+            {row["machine_id"] for row in db.execute(
+                "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part["id"],)
+            )}
+            if part else ({machine_id} if machine_id else set())
+        )
+        if part and part["machine_id"] not in selected_machine_ids:
+            selected_machine_ids.add(part["machine_id"])
         if request.method == "POST":
             values = {**values, **request.form.to_dict()}
+            if "machine_assignments" in request.form:
+                selected_machine_ids = set()
+                for raw_id in request.form.getlist("machine_ids"):
+                    try:
+                        selected_machine_ids.add(int(raw_id))
+                    except ValueError:
+                        pass
+            else:
+                legacy_machine_id = request.form.get("machine_id", type=int)
+                selected_machine_ids = {legacy_machine_id} if legacy_machine_id else set()
             new_images: list[str] = []
             try:
                 name = request.form.get("name", "").strip()
                 if not name:
                     raise ValueError("Nazwa części jest wymagana.")
-                target = request.form.get("machine_id", type=int)
-                if not target or not db.execute("SELECT 1 FROM machines WHERE id = ?", (target,)).fetchone():
-                    raise ValueError("Wybierz maszynę.")
+                assignment_editor = "machine_assignments" in request.form
+                raw_machine_ids = (
+                    request.form.getlist("machine_ids")
+                    if assignment_editor else [request.form.get("machine_id", "")]
+                )
+                if not raw_machine_ids or any(not raw_id for raw_id in raw_machine_ids):
+                    raise ValueError("Przypisz część co najmniej do jednej maszyny.")
+                try:
+                    submitted_machine_ids = list(dict.fromkeys(int(raw_id) for raw_id in raw_machine_ids))
+                except ValueError:
+                    raise ValueError("Nieprawidłowe przypisanie maszyny.") from None
+                if any(selected_id <= 0 for selected_id in submitted_machine_ids):
+                    raise ValueError("Nieprawidłowe przypisanie maszyny.")
+                redirect_machine_id = (
+                    submitted_machine_ids[0] if not assignment_editor else None
+                )
+                machine_placeholders = ", ".join("?" for _ in submitted_machine_ids)
+                valid_machine_ids = {
+                    row["id"] for row in db.execute(
+                        f"SELECT id FROM machines WHERE id IN ({machine_placeholders})",
+                        submitted_machine_ids,
+                    )
+                }
+                if valid_machine_ids != set(submitted_machine_ids):
+                    raise ValueError("Wybierz istniejące maszyny.")
+                if part and not assignment_editor:
+                    submitted_machine_ids = list(dict.fromkeys([
+                        part["machine_id"],
+                        *(row["machine_id"] for row in db.execute(
+                            "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part["id"],)
+                        )),
+                        *submitted_machine_ids,
+                    ]))
+                primary_machine_id = (
+                    part["machine_id"]
+                    if part and part["machine_id"] in submitted_machine_ids
+                    else submitted_machine_ids[0]
+                )
                 remove_ids: set[int] = set()
                 for raw_id in request.form.getlist("remove_images"):
                     try:
@@ -839,7 +892,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     except ValueError:
                         raise ValueError("Nieprawidłowe zdjęcie do usunięcia.") from None
                 data = {
-                    "machine_id": target,
+                    "machine_id": primary_machine_id,
                     "name": name,
                     "quantity": _number(request.form.get("quantity") or 0, "Ilość na stanie"),
                     "min_quantity": _number(request.form.get("min_quantity") or 0, "Ilość minimalna"),
@@ -865,25 +918,20 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 data["updated_at"] = _now()
                 with db:
                     if part:
-                        update_data = {key: value for key, value in data.items() if key != "machine_id"}
-                        assignments = ", ".join(f"{column} = ?" for column in update_data)
+                        assignments = ", ".join(f"{column} = ?" for column in data)
                         db.execute(f"UPDATE spare_parts SET {assignments} WHERE id = ?",
-                                   [*update_data.values(), part["id"]])
-                        if target != part["machine_id"]:
-                            db.execute(
-                                "INSERT OR IGNORE INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
-                                (part["id"], target),
-                            )
+                                   [*data.values(), part["id"]])
                         part_id = part["id"]
                     else:
                         data["created_at"] = data["updated_at"]
                         part_id = db.execute(
                             f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                             list(data.values())).lastrowid
-                        db.execute(
-                            "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
-                            (part_id, target),
-                        )
+                    db.execute("DELETE FROM spare_part_machines WHERE part_id = ?", (part_id,))
+                    db.executemany(
+                        "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
+                        [(part_id, selected_id) for selected_id in submitted_machine_ids],
+                    )
                     current_images = image_rows(db, part_id)
                     removed_images = [
                         image for image in current_images
@@ -912,7 +960,9 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                 log("update_part" if part else "create_part",
                     f"{'Zaktualizowano' if part else 'Dodano'} część „{name}” (stan {data['quantity']:g}).", part_id)
                 flash("Część została zapisana.", "success")
-                return redirect(url_for("parts_list", machine_id=target))
+                return redirect(url_for(
+                    "parts_list", machine_id=redirect_machine_id or primary_machine_id
+                ))
             except ValueError as exc:
                 for filename in new_images:
                     delete_image(app.config["UPLOAD_DIR"], filename)
@@ -920,7 +970,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         machines = db.execute(
             "SELECT id, name, machine_type, serial_number FROM machines ORDER BY name COLLATE NOCASE").fetchall()
         images = image_rows(db, part["id"]) if part else []
-        return render_template("part_form.html", part=part, values=values, machines=machines, images=images)
+        return render_template("part_form.html", part=part, values=values, machines=machines,
+                               selected_machine_ids=selected_machine_ids, images=images)
 
     @app.route("/parts/new", methods=["GET", "POST"])
     def part_new():

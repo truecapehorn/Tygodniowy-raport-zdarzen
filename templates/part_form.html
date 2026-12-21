@@ -8,12 +8,20 @@
     <div class="card-title">{{ 'Edycja części' if part else 'Nowa część zamienna' }}</div>
     <form id="part-form" method="post" enctype="multipart/form-data" autocomplete="off" class="part-form">
         <div class="part-form-row part-form-machine">
-            <div class="field"><label for="machine_id">Maszyna *</label>
-                <select id="machine_id" name="machine_id" required>
-                    <option value="">— wybierz —</option>
-                    {% for m in machines %}<option value="{{ m.id }}" {% if values.get('machine_id')|string == m.id|string %}selected{% endif %}>{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</option>{% endfor %}
-                </select>
-            </div>
+            <fieldset class="field part-machine-assignment">
+                <legend>Maszyny *</legend>
+                <input type="hidden" name="machine_assignments" value="1">
+                <div class="part-machine-options">
+                    {% for m in machines %}
+                    <label class="part-machine-option">
+                        <input type="checkbox" name="machine_ids" value="{{ m.id }}"
+                               {% if m.id in selected_machine_ids %}checked{% endif %}>
+                        <span>{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <p class="text-muted text-sm">Zaznacz wszystkie maszyny, do których ma być przypisana ta część.</p>
+            </fieldset>
         </div>
         <div class="part-form-row part-form-details">
             {{ field('name', 'Nazwa części *', extra='required autocomplete="off"') }}
