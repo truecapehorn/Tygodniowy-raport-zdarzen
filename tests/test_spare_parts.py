@@ -492,6 +492,49 @@ class SparePartsTests(unittest.TestCase):
         self.assertEqual((updated["name"], updated["quantity"], updated["category"], updated["notes"]),
                          ("Łożysko 6204 2RS", 9, "Łożyska", "Zapas krytyczny"))
 
+    def test_spare_parts_import_links_images_from_copied_parts_directory(self):
+        with self.client.session_transaction() as session:
+            session["logged_in"] = True
+            session["role"] = "admin"
+
+        image_dir = Path(self.app.config["UPLOAD_DIR"]) / "parts"
+        image_dir.mkdir(parents=True)
+        filenames = ("bearing_front.png", "bearing_back.png")
+        for filename in filenames:
+            (image_dir / filename).write_bytes(PNG)
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append([
+            "Maszyna", "Typ maszyny", "Numer seryjny", "Nazwa części",
+            "Zdjęcia części",
+        ])
+        sheet.append([
+            "Prasa", "P1", "S1", "Łożysko 6204",
+            "; ".join(f"parts\\{filename}" for filename in filenames),
+        ])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        response = self.client.post(
+            "/admin/spare-parts/import",
+            data={"file": (io.BytesIO(buffer.getvalue()), "czesci.xlsx")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+
+        self.assertIn("Dodano: 1, zaktualizowano: 0, pominięto: 0", response.get_data(as_text=True))
+        part = self.part()
+        images = get_db().execute(
+            "SELECT id, filename FROM spare_part_images WHERE part_id = ? ORDER BY id",
+            (part["id"],),
+        ).fetchall()
+        self.assertEqual([image["filename"] for image in images], list(filenames))
+        for image in images:
+            fetched = self.client.get(f"/parts/{part['id']}/image/{image['id']}")
+            self.assertEqual(fetched.status_code, 200)
+            self.assertEqual(fetched.data, PNG)
+            fetched.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,7 @@ SPARE_PART_IMPORT_HEADER_ALIASES = {
     "koszt jednostkowy": "unit_cost",
     "lokalizacja": "location",
     "uwagi": "notes",
+    "zdjecia czesci": "images",
 }
 
 SCHEMA = """
@@ -200,8 +201,16 @@ def _import_spare_parts_workbook(binary_content: bytes) -> list[tuple[int, dict[
             )
             for field, column in header_map.items()
             if field in {"machine_name", "machine_type", "serial_number", "name",
-                         "sku", "category", "unit", "location", "notes"}
+                         "sku", "category", "unit", "location", "notes", "images"}
         }
+        if item.get("images"):
+            item["images"] = list(dict.fromkeys(
+                Path(image.strip().replace("\\", "/")).name
+                for image in re.split(r"[;\r\n]+", item["images"])
+                if image.strip()
+            ))
+        else:
+            item["images"] = []
         if not all(item.get(field) for field in required):
             prepared.append((row_number, {"invalid_required": True}))
             continue
@@ -662,6 +671,32 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                         if value:
                             part_cache.setdefault((machine_id, kind, _header_key(value)), []).append(inserted)
                     created += 1
+                target_part_id = existing["id"] if existing else part_id
+                for filename in item.get("images", []):
+                    image_path = _image_dir(app.config["UPLOAD_DIR"]) / filename
+                    if not image_path.is_file():
+                        warnings.append(
+                            f"Wiersz {row_number}: nie znaleziono pliku zdjęcia „{filename}”."
+                        )
+                        continue
+                    linked_image = db.execute(
+                        "SELECT part_id FROM spare_part_images WHERE filename = ?",
+                        (filename,),
+                    ).fetchone()
+                    if linked_image:
+                        if linked_image["part_id"] != target_part_id:
+                            warnings.append(
+                                f"Wiersz {row_number}: zdjęcie „{filename}” jest już przypisane do innej części."
+                            )
+                        continue
+                    db.execute(
+                        "INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
+                        (target_part_id, filename, timestamp),
+                    )
+                    db.execute(
+                        "UPDATE spare_parts SET image = COALESCE(image, ?) WHERE id = ?",
+                        (filename, target_part_id),
+                    )
 
         log_activity(
             "import_spare_parts",
@@ -670,7 +705,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         )
         flash(
             f"Import zakończony. Dodano: {created}, zaktualizowano: {updated}, pominięto: {skipped}."
-            + (f" Szczegóły pominięć: {'; '.join(warnings[:5])}" if warnings else ""),
+            + (f" Uwagi: {'; '.join(warnings[:5])}" if warnings else ""),
             "success",
         )
         return redirect(url_for("data_page", _anchor="spare-parts-transfer"))
