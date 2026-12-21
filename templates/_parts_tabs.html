@@ -5,7 +5,7 @@
         <a class="btn btn-outline btn-sm{% if request.endpoint == 'parts_catalog' %} active{% endif %}"
            href="{{ url_for('parts_catalog') }}"{% if request.endpoint == 'parts_catalog' %} aria-current="page"{% endif %}>Części zamienne — lista</a>
     </nav>
-    <a class="btn btn-outline btn-primary btn-sm" href="{{ url_for('mobile_parts') }}">
+    <a class="btn btn-outline btn-sm" href="{{ url_for('mobile_parts') }}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/>
         </svg>
