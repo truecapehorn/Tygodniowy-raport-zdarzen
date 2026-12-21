@@ -93,7 +93,7 @@ class SparePartsTests(unittest.TestCase):
                       location="Magazyn A", notes="Zapas krytyczny")
         page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
         self.assertIn('class="part-detail-row" tabindex="0" aria-haspopup="dialog"', page)
-        table = page[page.index("<table>"):page.index("</table>")]
+        table = page[page.index('<table class="parts-sortable">'):page.index("</table>")]
         self.assertNotIn(">Edytuj</a>", table)
         self.assertNotIn(">Usuń</button>", table)
         for field in ("data-sku=\"LOZ-6204\"", "data-category=\"Łożyska\"",
@@ -136,7 +136,8 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn("Części zamienne — maszyny", page)
         self.assertIn("Części zamienne — lista", page)
         self.assertIn('aria-current="page">Części zamienne — lista</a>', page)
-        self.assertIn("Nazwa</th><th>Maszyna</th><th>Kod / SKU", page)
+        self.assertIn('class="parts-sort-button">Nazwa', page)
+        self.assertIn('class="parts-sort-button">Maszyna', page)
         self.assertIn('data-machine="Prasa · P1 · S1, Tokarka · T1 · S2"', page)
         self.assertIn('data-sku="LOZ-6204"', page)
         self.assertIn('id="part-details-modal"', page)
@@ -148,6 +149,22 @@ class SparePartsTests(unittest.TestCase):
         low_filter = self.client.get("/parts/list", query_string={"low": "1"}).get_data(as_text=True)
         self.assertIn("Łożysko", low_filter)
         self.assertNotIn(">Pasek</td>", low_filter)
+
+    def test_parts_tables_expose_sorting_controls(self):
+        self.add_part(unit_cost="12.50")
+        pages = (
+            (self.client.get("/parts").get_data(as_text=True), 7),
+            (self.client.get("/parts/list").get_data(as_text=True), 8),
+            (self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True), 6),
+        )
+        for page, sortable_columns in pages:
+            with self.subTest(sortable_columns=sortable_columns):
+                self.assertEqual(page.count('class="parts-sort-button"'), sortable_columns)
+                self.assertIn('aria-sort="none"', page)
+                self.assertIn('/static/js/parts_sort.js', page)
+        self.assertIn('data-sort-type="number"', pages[0][0])
+        self.assertIn('data-sort-value="12.5"', pages[1][0])
+        self.assertIn('data-sort-value="10.0"', pages[2][0])
 
     def test_part_copy_assigns_same_part_and_shared_stock_to_another_machine(self):
         self.add_part(sku="LOZ-6204", category="Łożyska", unit="kpl.", unit_cost="12.50",

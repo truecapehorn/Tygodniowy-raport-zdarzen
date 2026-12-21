@@ -13,8 +13,18 @@
         <button class="btn btn-outline btn-sm" type="submit">Szukaj</button>
     </form>
     <div class="table-wrap">
-        <table>
-            <thead><tr><th>Zdjęcie</th><th>Nazwa</th><th>Maszyna</th><th>Kod / SKU</th><th>Kategoria</th><th>Stan</th><th>Minimum</th><th>Lokalizacja</th><th>Koszt netto [PLN]</th></tr></thead>
+        <table class="parts-sortable">
+            <thead><tr>
+                <th>Zdjęcie</th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Nazwa <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Maszyna <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Kod / SKU <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Kategoria <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Stan <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Minimum <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Lokalizacja <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Koszt netto [PLN] <span aria-hidden="true">↕</span></button></th>
+            </tr></thead>
             <tbody>
             {% for p in parts %}
                 <tr class="part-detail-row" tabindex="0" aria-haspopup="dialog"
@@ -35,10 +45,10 @@
                     <td>{{ p.machine_names or '' }}</td>
                     <td>{{ p.sku or '' }}</td>
                     <td>{{ p.category or '' }}</td>
-                    <td>{% if p.quantity <= p.min_quantity %}<span class="part-badge">⚠ {{ '%g'|format(p.quantity) }} {{ p.unit }}</span>{% else %}{{ '%g'|format(p.quantity) }} {{ p.unit }}{% endif %}</td>
-                    <td>{{ '%g'|format(p.min_quantity) }} {{ p.unit }}</td>
+                    <td data-sort-value="{{ p.quantity }}">{% if p.quantity <= p.min_quantity %}<span class="part-badge">⚠ {{ '%g'|format(p.quantity) }} {{ p.unit }}</span>{% else %}{{ '%g'|format(p.quantity) }} {{ p.unit }}{% endif %}</td>
+                    <td data-sort-value="{{ p.min_quantity }}">{{ '%g'|format(p.min_quantity) }} {{ p.unit }}</td>
                     <td>{{ p.location or '' }}</td>
-                    <td>{{ '%.2f'|format(p.unit_cost) if p.unit_cost is not none else '' }}</td>
+                    <td data-sort-value="{{ p.unit_cost if p.unit_cost is not none else '' }}">{{ '%.2f'|format(p.unit_cost) if p.unit_cost is not none else '' }}</td>
                 </tr>
             {% else %}
                 <tr><td colspan="9">Brak części spełniających kryteria.</td></tr>
@@ -48,4 +58,5 @@
     </div>
 </div>
 {% include "_part_details_modal.html" %}
+<script src="{{ url_for('static', filename='js/parts_sort.js') }}"></script>
 {% endblock %}

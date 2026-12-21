@@ -10,15 +10,24 @@
         <button class="btn btn-outline btn-sm" type="submit">Szukaj</button>
     </form>
     <div class="table-wrap">
-        <table class="parts-machine-table">
-            <thead><tr><th>Maszyna</th><th>Typ</th><th>Numer seryjny</th><th>Rodzaj</th><th>Pozycje</th><th>Łącznie na stanie</th><th>Alert</th></tr></thead>
+        <table class="parts-machine-table parts-sortable">
+            <thead><tr>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Maszyna <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Typ <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Numer seryjny <span aria-hidden="true">↕</span></button></th>
+                <th aria-sort="none"><button type="button" class="parts-sort-button">Rodzaj <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Pozycje <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Łącznie na stanie <span aria-hidden="true">↕</span></button></th>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Alert <span aria-hidden="true">↕</span></button></th>
+            </tr></thead>
             <tbody>
             {% for m in machines %}
                 <tr>
                     <td><a href="{{ url_for('parts_list', machine_id=m.id) }}">{{ m.name }}</a></td>
                     <td>{{ m.machine_type }}</td><td>{{ m.serial_number }}</td><td>{{ m.machine_category or '' }}</td>
-                    <td>{{ m.positions }}</td><td>{{ '%g'|format(m.total) }}</td>
-                    <td>{% if m.low %}<span class="part-badge">⚠ poniżej minimum: {{ m.low }}</span>{% endif %}</td>
+                    <td data-sort-value="{{ m.positions }}">{{ m.positions }}</td>
+                    <td data-sort-value="{{ m.total }}">{{ '%g'|format(m.total) }}</td>
+                    <td data-sort-value="{{ m.low }}">{% if m.low %}<span class="part-badge">⚠ poniżej minimum: {{ m.low }}</span>{% endif %}</td>
                 </tr>
             {% else %}
                 <tr><td colspan="7">{% if query %}Brak maszyn lub części spełniających kryteria.{% else %}Brak maszyn w bazie.{% endif %}</td></tr>
@@ -35,4 +44,5 @@
         row.addEventListener('click', event => { if (event.target !== link) link.click(); });
     });
 </script>
+<script src="{{ url_for('static', filename='js/parts_sort.js') }}"></script>
 {% endblock %}
