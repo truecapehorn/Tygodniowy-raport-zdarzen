@@ -1,19 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Przypisanie części{% endblock %}
 {% block content %}
+{% from "_machine_picker.html" import machine_picker %}
 <div class="card">
     <div class="card-title">Przypisanie części: {{ part.name }}</div>
     <p class="text-muted">Część nie zostanie skopiowana. Maszyny będą korzystać z tego samego stanu magazynowego.</p>
     <form method="post" class="part-form">
-        <div class="field">
-            <label for="machine_id">Maszyna docelowa *</label>
-            <select id="machine_id" name="machine_id" required {% if not machines %}disabled{% endif %}>
-                <option value="">— wybierz —</option>
-                {% for machine in machines %}
-                <option value="{{ machine.id }}">{{ machine.name }} · {{ machine.machine_type }} · {{ machine.serial_number }}</option>
-                {% endfor %}
-            </select>
-        </div>
+        <fieldset class="field part-machine-assignment">
+            <legend>Maszyna docelowa *</legend>
+            {{ machine_picker(
+                machines, [], input_name='machine_id', multiple=false,
+                picker_id='copy-machine', confirm_label='Wybierz'
+            ) }}
+        </fieldset>
         {% if not machines %}
         <p class="text-muted">Brak innych maszyn, do których można przypisać tę część.</p>
         {% endif %}
@@ -23,4 +22,5 @@
         </div>
     </form>
 </div>
+<script src="{{ url_for('static', filename='js/machine_picker.js') }}"></script>
 {% endblock %}

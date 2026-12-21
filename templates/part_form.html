@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Edycja części' if part else 'Nowa część' }}{% endblock %}
 {% block content %}
+{% from "_machine_picker.html" import machine_picker %}
 {% macro field(name, label, type='text', extra='') %}
 <div class="field"><label for="{{ name }}">{{ label }}</label><input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name) if values.get(name) is not none else '' }}" {{ extra|safe }}></div>
 {% endmacro %}
@@ -11,37 +12,7 @@
             <fieldset class="field part-machine-assignment">
                 <legend>Maszyny *</legend>
                 <input type="hidden" name="machine_assignments" value="1">
-                <button id="machine-picker-open" class="btn btn-outline" type="button"
-                        aria-haspopup="dialog" aria-controls="machine-picker" aria-expanded="false">
-                    Wybierz maszyny ({{ selected_machine_ids|length }})
-                </button>
-                <div id="machine-selection-summary" class="part-machine-selection-summary" aria-live="polite">
-                    {% for m in machines if m.id in selected_machine_ids %}
-                    <span class="part-machine-selection-tag">{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</span>
-                    {% else %}
-                    <span class="text-muted">Nie wybrano maszyn.</span>
-                    {% endfor %}
-                </div>
-                <dialog id="machine-picker" class="part-machine-picker" aria-labelledby="machine-picker-title">
-                    <div class="part-machine-picker-header">
-                        <h2 id="machine-picker-title">Wybierz maszyny</h2>
-                        <label for="machine-picker-search">Szukaj maszyny</label>
-                        <input id="machine-picker-search" type="search" placeholder="Wpisz nazwę, typ lub numer seryjny">
-                    </div>
-                    <div class="part-machine-picker-options" role="group" aria-label="Dostępne maszyny">
-                        {% for m in machines %}
-                        <label class="part-machine-option">
-                            <input type="checkbox" name="machine_ids" value="{{ m.id }}"
-                                   {% if m.id in selected_machine_ids %}checked{% endif %}>
-                            <span>{{ m.name }} · {{ m.machine_type }} · {{ m.serial_number }}</span>
-                        </label>
-                        {% endfor %}
-                    </div>
-                    <div class="part-machine-picker-actions">
-                        <button id="machine-picker-cancel" class="btn btn-outline" type="button">Anuluj</button>
-                        <button id="machine-picker-apply" class="btn btn-outline btn-primary" type="button">Zastosuj</button>
-                    </div>
-                </dialog>
+                {{ machine_picker(machines, selected_machine_ids, picker_id='part-machines') }}
                 <p class="text-muted text-sm">
                     Wybierz maszyny, do których ma być przypisana ta część. Lista zawiera wszystkie maszyny.
                 </p>
@@ -92,77 +63,6 @@
         {% if not part %}<p id="part-duplicate-check-error" class="text-danger" role="alert" hidden></p>{% endif %}
     </form>
 </div>
-<script>
-    (() => {
-        const dialog = document.getElementById('machine-picker');
-        const openButton = document.getElementById('machine-picker-open');
-        const cancelButton = document.getElementById('machine-picker-cancel');
-        const applyButton = document.getElementById('machine-picker-apply');
-        const search = document.getElementById('machine-picker-search');
-        const summary = document.getElementById('machine-selection-summary');
-        const checkboxes = Array.from(dialog.querySelectorAll('input[name="machine_ids"]'));
-        const options = Array.from(dialog.querySelectorAll('.part-machine-option'));
-        let selectionBeforeOpen = new Set();
-        let keepChanges = false;
-
-        const selectedCheckboxes = () => checkboxes.filter(checkbox => checkbox.checked);
-        const updateSummary = () => {
-            const selected = selectedCheckboxes();
-            openButton.textContent = `Wybierz maszyny (${selected.length})`;
-            summary.replaceChildren();
-            if (!selected.length) {
-                const empty = document.createElement('span');
-                empty.className = 'text-muted';
-                empty.textContent = 'Nie wybrano maszyn.';
-                summary.append(empty);
-                return;
-            }
-            for (const checkbox of selected) {
-                const tag = document.createElement('span');
-                tag.className = 'part-machine-selection-tag';
-                tag.textContent = checkbox.closest('.part-machine-option').querySelector('span').textContent.trim();
-                summary.append(tag);
-            }
-        };
-        const filterOptions = () => {
-            const query = search.value.trim().toLocaleLowerCase();
-            options.forEach(option => {
-                option.hidden = !option.textContent.toLocaleLowerCase().includes(query);
-            });
-        };
-
-        openButton.addEventListener('click', () => {
-            selectionBeforeOpen = new Set(selectedCheckboxes().map(checkbox => checkbox.value));
-            keepChanges = false;
-            search.value = '';
-            filterOptions();
-            dialog.showModal();
-            openButton.setAttribute('aria-expanded', 'true');
-            search.focus();
-        });
-        cancelButton.addEventListener('click', () => dialog.close());
-        applyButton.addEventListener('click', () => {
-            keepChanges = true;
-            dialog.close();
-        });
-        dialog.addEventListener('close', () => {
-            if (!keepChanges) {
-                checkboxes.forEach(checkbox => {
-                    checkbox.checked = selectionBeforeOpen.has(checkbox.value);
-                });
-            }
-            keepChanges = false;
-            openButton.setAttribute('aria-expanded', 'false');
-            updateSummary();
-            openButton.focus();
-        });
-        search.addEventListener('input', filterOptions);
-        search.addEventListener('keydown', event => {
-            if (event.key === 'Enter') event.preventDefault();
-        });
-        updateSummary();
-    })();
-</script>
 {% if not part %}
 <script>
     (() => {
@@ -207,6 +107,7 @@
     })();
 </script>
 {% endif %}
+<script src="{{ url_for('static', filename='js/machine_picker.js') }}"></script>
 <script>
     (() => {
         const input = document.getElementById('images');

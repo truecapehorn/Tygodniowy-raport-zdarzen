@@ -76,21 +76,12 @@ class SparePartsTests(unittest.TestCase):
         get_db().commit()
 
         page = self.client.get(f"/parts/{part_id}/edit").get_data(as_text=True)
-        self.assertIn('id="machine-picker" class="part-machine-picker"', page)
-        self.assertIn('id="machine-picker-search" type="search"', page)
+        self.assertIn('id="part-machines-dialog" class="machine-picker-dialog"', page)
+        self.assertIn('id="part-machines-search" type="search"', page)
         self.assertIn("Wpisz nazwę, typ lub numer seryjny", page)
-        self.assertRegex(
-            page,
-            rf'<input type="checkbox" name="machine_ids" value="{self.machine}"\s+checked>',
-        )
-        self.assertRegex(
-            page,
-            rf'<input type="checkbox" name="machine_ids" value="{second_machine}"\s+checked>',
-        )
-        self.assertRegex(
-            page,
-            rf'<input type="checkbox" name="machine_ids" value="{third_machine}"\s*>',
-        )
+        self.assertRegex(page, rf'value="{self.machine}"\s+checked')
+        self.assertRegex(page, rf'value="{second_machine}"\s+checked')
+        self.assertRegex(page, rf'value="{third_machine}"\s*>')
         self.assertIn("Lista zawiera wszystkie maszyny.", page)
 
         response = self.client.post(f"/parts/{part_id}/edit", data={
@@ -286,7 +277,10 @@ class SparePartsTests(unittest.TestCase):
 
         form = self.client.get(f"/parts/{original['id']}/copy")
         self.assertEqual(form.status_code, 200)
-        self.assertIn(f'value="{target_id}"', form.get_data(as_text=True))
+        form_page = form.get_data(as_text=True)
+        self.assertIn(f'type="radio" name="machine_id"', form_page)
+        self.assertIn(f'value="{target_id}"', form_page)
+        self.assertIn('id="copy-machine-dialog" class="machine-picker-dialog"', form_page)
         response = self.client.post(f"/parts/{original['id']}/copy", data={"machine_id": target_id})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.location, f"/parts/machine/{target_id}")
