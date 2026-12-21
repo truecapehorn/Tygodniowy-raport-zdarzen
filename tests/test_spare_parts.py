@@ -142,6 +142,8 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn('data-sku="LOZ-6204"', page)
         self.assertIn('id="part-details-modal"', page)
         self.assertIn('id="part-modal-edit"', page)
+        self.assertIn('href="/mobile/parts"', page)
+        self.assertIn("Dodawanie części z telefonu", page)
 
         machine_filter = self.client.get("/parts/list", query_string={"q": "Tokarka"}).get_data(as_text=True)
         self.assertIn("Łożysko", machine_filter)
@@ -149,6 +151,8 @@ class SparePartsTests(unittest.TestCase):
         low_filter = self.client.get("/parts/list", query_string={"low": "1"}).get_data(as_text=True)
         self.assertIn("Łożysko", low_filter)
         self.assertNotIn(">Pasek</td>", low_filter)
+        self.assertIn('href="/mobile/parts"', low_filter)
+        self.assertIn("Dodawanie części z telefonu", low_filter)
 
     def test_parts_tables_expose_sorting_controls(self):
         self.add_part(unit_cost="12.50")
