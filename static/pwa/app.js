@@ -9,10 +9,16 @@ async function store(mode,fn){const t=(await db).transaction('q',mode), r=fn(t.o
   return new Promise((ok,no)=>{t.oncomplete=()=>ok(r.result); t.onabort=()=>no(t.error)})}
 const all=()=>store('readonly',s=>s.getAll());
 
-function options(){const q=$('#q').value.toLowerCase(), sel=f.machine_id, old=sel.value;
-  sel.replaceChildren(new Option('– wybierz –',''),...machines
-    .map(m=>new Option([m.name,m.machine_type,m.serial_number].join(' | '),m.id))
-    .filter(o=>o.text.toLowerCase().includes(q)||o.value===old));
+function normalizeSearch(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toLowerCase().replace(/[|,;]+/g,' ').trim()}
+function options(){const query=normalizeSearch($('#q').value).split(/\s+/).filter(Boolean),
+  sel=f.machine_id, old=sel.value;
+  const found=machines.map(m=>({machine:m,option:new Option(
+    [m.name,m.machine_type,m.serial_number].join(' | '),m.id)}))
+    .filter(({machine,option})=>query.every(term=>normalizeSearch(
+      [machine.name,machine.machine_type,machine.serial_number].join(' ')
+    ).includes(term))||option.value===old);
+  sel.replaceChildren(new Option('– wybierz –',''),...found.map(({option})=>option));
   sel.value=old}
 async function loadMachines(){
   try{const r=await fetch('/mobile/api/machines'); if(r.redirected||!r.ok)throw 0;
