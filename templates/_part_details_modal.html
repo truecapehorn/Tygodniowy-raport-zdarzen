@@ -18,6 +18,7 @@
             </div>
         </div>
         <div id="part-modal-images" class="part-modal-images" aria-label="Zdjęcia części"></div>
+        <div id="part-modal-files" class="part-modal-files" aria-label="Pliki części"></div>
         <div class="detail-grid">
             <div class="detail-item"><div class="dl">ID części</div><div class="dv" id="part-modal-id"></div></div>
             <div class="detail-item"><div class="dl">Maszyna</div><div class="dv" id="part-modal-machine"></div></div>
@@ -72,13 +73,28 @@
 
             const images = document.getElementById('part-modal-images');
             images.replaceChildren();
-            row.querySelectorAll('.part-image-cell a').forEach(link => {
+            row.querySelectorAll('.part-image-item').forEach(link => {
                 const previewLink = link.cloneNode(true);
                 previewLink.className = 'part-detail-image-link';
                 previewLink.querySelector('img').className = 'part-detail-image';
                 images.append(previewLink);
             });
             if (!images.childElementCount) images.textContent = 'Brak zdjęć części.';
+
+            const files = document.getElementById('part-modal-files');
+            files.replaceChildren();
+            row.querySelectorAll('.part-attachment-link').forEach(link => {
+                const fileLink = link.cloneNode(true);
+                fileLink.className = 'part-detail-file-link';
+                fileLink.target = '_blank';
+                fileLink.rel = 'noopener';
+                files.append(fileLink);
+            });
+            if (files.childElementCount) {
+                const label = document.createElement('strong');
+                label.textContent = 'Pliki części: ';
+                files.prepend(label);
+            }
 
             const editLink = document.getElementById('part-modal-edit');
             if (editLink) editLink.href = data.editUrl;

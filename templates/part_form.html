@@ -34,12 +34,12 @@
         <datalist id="part-units"><option value="szt."><option value="kpl."><option value="m"><option value="kg"><option value="l"></datalist>
         <div class="field part-form-description"><label for="notes">Uwagi / opis</label><textarea id="notes" name="notes">{{ values.get('notes') or '' }}</textarea></div>
         <div class="field part-image-field">
-            <label for="images">Zdjęcia części</label>
-            <div id="part-image-zone" class="part-image-dropzone" role="button" tabindex="0" aria-controls="images">
-                Przeciągnij zdjęcia tutaj lub kliknij, aby wybrać (możesz dodać kilka)
+            <label for="part-files">Zdjęcia i pliki części</label>
+            <div id="part-image-zone" class="part-image-dropzone" role="button" tabindex="0" aria-controls="part-files">
+                Przeciągnij pliki tutaj lub kliknij, aby wybrać (możesz dodać kilka)
             </div>
-            <input id="images" name="images" type="file" accept="image/*" multiple class="u-display-none">
-            <p id="part-image-status" class="text-muted text-sm" role="status">Możesz też wkleić zdjęcia ze schowka (Ctrl+V).</p>
+            <input id="part-files" name="files" type="file" multiple class="u-display-none">
+            <p id="part-image-status" class="text-muted text-sm" role="status">Możesz dodać dokumenty PDF, arkusze, pliki tekstowe i inne. Zdjęcia można też wkleić ze schowka (Ctrl+V).</p>
             <div class="part-image-previews">
                 {% for image in images %}
                 <div class="part-image-preview existing-image" role="checkbox" aria-checked="false" tabindex="0"
@@ -49,6 +49,16 @@
                 </div>
                 {% endfor %}
             </div>
+            {% if attachments %}
+            <ul class="part-attachment-list">
+                {% for attachment in attachments %}
+                <li data-file-id="{{ attachment.id }}">
+                    <a href="{{ url_for('part_attachment', part_id=part.id, file_id=attachment.id) }}">{{ attachment.original_filename }}</a>
+                    <button class="btn btn-outline btn-danger btn-sm delete-part-attachment" type="button">Usuń</button>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
             {% if part %}
             <button id="delete-selected-images" class="btn btn-danger btn-sm part-delete-images-button" type="button" hidden>
                 Usuń zaznaczone zdjęcia
@@ -110,11 +120,12 @@
 <script src="{{ url_for('static', filename='js/machine_picker.js') }}"></script>
 <script>
     (() => {
-        const input = document.getElementById('images');
+        const input = document.getElementById('part-files');
         const zone = document.getElementById('part-image-zone');
         const previews = document.getElementById('image-previews');
         const status = document.getElementById('part-image-status');
         const deleteButton = document.getElementById('delete-selected-images');
+        const deleteAttachmentButtons = document.querySelectorAll('.delete-part-attachment');
         let pendingFiles = [];
         let previewUrls = [];
 
@@ -170,11 +181,28 @@
             });
         }
 
-        function addImages(files) {
-            const validFiles = files.filter(file => !file.type || file.type.startsWith('image/'));
-            if (validFiles.length !== files.length) status.textContent = 'Pominięto pliki, które nie są obrazami.';
+        deleteAttachmentButtons.forEach(button => {
+            button.addEventListener('click', async () => {
+                const item = button.closest('[data-file-id]');
+                button.disabled = true;
+                try {
+                    const response = await fetch(
+                        `/api/parts/{{ part.id if part else 0 }}/files/${encodeURIComponent(item.dataset.fileId)}`,
+                        { method: 'DELETE' }
+                    );
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    item.remove();
+                    status.textContent = 'Usunięto plik.';
+                } catch {
+                    button.disabled = false;
+                    status.textContent = 'Nie udało się usunąć pliku.';
+                }
+            });
+        });
+
+        function addFiles(files) {
             const seen = new Set(pendingFiles.map(file => `${file.name}:${file.size}:${file.lastModified}`));
-            for (const file of validFiles) {
+            for (const file of files) {
                 const key = `${file.name}:${file.size}:${file.lastModified}`;
                 if (!seen.has(key)) {
                     pendingFiles.push(file);
@@ -191,19 +219,24 @@
             for (const file of pendingFiles) {
                 const wrapper = document.createElement('div');
                 wrapper.className = 'part-image-preview';
-                const image = document.createElement('img');
-                image.className = 'part-thumb';
-                image.alt = file.name;
-                const url = URL.createObjectURL(file);
-                previewUrls.push(url);
-                image.src = url;
-                wrapper.append(image);
+                if (file.type.startsWith('image/')) {
+                    const image = document.createElement('img');
+                    image.className = 'part-thumb';
+                    image.alt = file.name;
+                    const url = URL.createObjectURL(file);
+                    previewUrls.push(url);
+                    image.src = url;
+                    wrapper.append(image);
+                }
+                const label = document.createElement('span');
+                label.textContent = file.name;
+                wrapper.append(label);
                 previews.append(wrapper);
             }
-            if (pendingFiles.length) status.textContent = `Nowe zdjęcia: ${pendingFiles.length}`;
+            if (pendingFiles.length) status.textContent = `Nowe pliki: ${pendingFiles.length}`;
         }
 
-        input.addEventListener('change', () => addImages(Array.from(input.files)));
+        input.addEventListener('change', () => addFiles(Array.from(input.files)));
         zone.addEventListener('click', () => input.click());
         zone.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -219,11 +252,13 @@
         zone.addEventListener('drop', event => {
             event.preventDefault();
             zone.classList.remove('dragging');
-            addImages(Array.from(event.dataTransfer.files));
+            addFiles(Array.from(event.dataTransfer.files));
         });
         document.addEventListener('paste', event => {
             const files = Array.from(event.clipboardData?.files || []);
-            if (files.some(file => !file.type || file.type.startsWith('image/'))) addImages(files);
+            if (files.some(file => !file.type || file.type.startsWith('image/'))) {
+                addFiles(files.filter(file => !file.type || file.type.startsWith('image/')));
+            }
         });
     })();
 </script>

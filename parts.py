@@ -11,7 +11,7 @@ import unicodedata
 import uuid
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 from flask import (abort, flash, g, jsonify, redirect, render_template, request,
@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS spare_part_images (
     created_at TEXT NOT NULL,
     FOREIGN KEY(part_id) REFERENCES spare_parts(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS spare_part_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    part_id INTEGER NOT NULL,
+    filename TEXT NOT NULL UNIQUE,
+    original_filename TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(part_id) REFERENCES spare_parts(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS record_parts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id INTEGER NOT NULL,
@@ -105,6 +113,7 @@ CREATE TABLE IF NOT EXISTS record_parts (
 CREATE INDEX IF NOT EXISTS ix_spare_parts_machine ON spare_parts(machine_id);
 CREATE INDEX IF NOT EXISTS ix_spare_part_machines_machine ON spare_part_machines(machine_id);
 CREATE INDEX IF NOT EXISTS ix_spare_part_images_part ON spare_part_images(part_id);
+CREATE INDEX IF NOT EXISTS ix_spare_part_attachments_part ON spare_part_attachments(part_id);
 CREATE INDEX IF NOT EXISTS ix_record_parts_record ON record_parts(record_id);
 """
 
@@ -195,7 +204,7 @@ def _import_spare_parts_workbook(binary_content: bytes) -> list[tuple[int, dict[
     for row_number, values in enumerate(rows[header_row_index + 1:], start=header_row_index + 2):
         if not any(value not in (None, "") for value in values):
             continue
-        item = {
+        item: dict[str, Any] = {
             field: _optional_text(
                 values[column] if column < len(values) else None
             )
@@ -203,12 +212,23 @@ def _import_spare_parts_workbook(binary_content: bytes) -> list[tuple[int, dict[
             if field in {"machine_name", "machine_type", "serial_number", "name",
                          "sku", "category", "unit", "location", "notes", "images"}
         }
-        if item.get("images"):
-            item["images"] = list(dict.fromkeys(
-                Path(image.strip().replace("\\", "/")).name
-                for image in re.split(r"[;\r\n]+", item["images"])
-                if image.strip()
-            ))
+        image_values = item.get("images")
+        if image_values:
+            image_paths: list[str] = []
+            for image in re.split(r"[;\r\n]+", image_values):
+                normalized = PurePosixPath(image.strip().replace("\\", "/"))
+                parts = normalized.parts
+                if parts and parts[0].casefold() == "parts":
+                    parts = parts[1:]
+                if (
+                    normalized.is_absolute()
+                    or not parts
+                    or ".." in parts
+                    or any(":" in component for component in parts)
+                ):
+                    continue
+                image_paths.append("/".join(parts))
+            item["images"] = list(dict.fromkeys(image_paths))
         else:
             item["images"] = []
         if not all(item.get(field) for field in required):
@@ -368,25 +388,43 @@ def _image_dir(upload_dir: str) -> Path:
     return Path(upload_dir) / "parts"
 
 
-def save_image(file_storage: Any, upload_dir: str, max_bytes: int | None) -> str:
-    safe = secure_filename(file_storage.filename or "")
-    suffix = Path(file_storage.filename or "").suffix.lower()
-    if suffix not in IMAGE_EXTENSIONS:
-        raise ValueError("Zdjęcie musi być w formacie PNG, JPG, GIF lub WEBP.")
+def _part_dir(upload_dir: str, part_id: int) -> Path:
+    return _image_dir(upload_dir) / str(part_id)
+
+
+def _save_part_file(
+    file_storage: Any, upload_dir: str, part_id: int, max_bytes: int | None
+) -> tuple[str, bool, str]:
+    original_filename = secure_filename(file_storage.filename or "")
+    if not original_filename:
+        raise ValueError("Nieprawidłowa nazwa pliku.")
+    suffix = Path(original_filename).suffix.lower()
     data = file_storage.read()
     if max_bytes and len(data) > max_bytes:
-        raise ValueError("Zdjęcie przekracza dozwolony rozmiar pliku.")
-    looks_like_image = (
-        data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
-        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
-    )
-    if not looks_like_image:
-        raise ValueError("Plik nie jest prawidłowym obrazem.")
-    name = f"{uuid.uuid4().hex[:12]}_{Path(safe).stem[:60] or 'zdjecie'}{suffix}"
-    directory = _image_dir(upload_dir)
+        raise ValueError("Plik przekracza dozwolony rozmiar.")
+    is_image = suffix in IMAGE_EXTENSIONS
+    if is_image:
+        looks_like_image = (
+            data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
+            or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        )
+        if not looks_like_image:
+            raise ValueError("Plik nie jest prawidłowym obrazem.")
+    name = f"{uuid.uuid4().hex[:12]}_{Path(original_filename).stem[:60]}{suffix}"
+    directory = _part_dir(upload_dir, part_id)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / name).write_bytes(data)
-    return name
+    return f"{part_id}/{name}", is_image, original_filename
+
+
+def save_image(
+    file_storage: Any, upload_dir: str, max_bytes: int | None, part_id: int
+) -> str:
+    filename, is_image, _ = _save_part_file(file_storage, upload_dir, part_id, max_bytes)
+    if not is_image:
+        delete_image(upload_dir, filename)
+        raise ValueError("Zdjęcie musi być w formacie PNG, JPG, GIF lub WEBP.")
+    return filename
 
 
 def image_rows(db: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
@@ -396,9 +434,25 @@ def image_rows(db: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def attachment_rows(db: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
+    return db.execute(
+        "SELECT id, filename, original_filename FROM spare_part_attachments "
+        "WHERE part_id = ? ORDER BY id",
+        (part_id,),
+    ).fetchall()
+
+
 def delete_image(upload_dir: str, name: str | None) -> None:
     if name:
-        (_image_dir(upload_dir) / Path(name).name).unlink(missing_ok=True)
+        relative_path = Path(name.replace("\\", "/"))
+        if relative_path.is_absolute() or ".." in relative_path.parts:
+            return
+        path = _image_dir(upload_dir) / relative_path
+        path.unlink(missing_ok=True)
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
 
 
 def delete_machine_parts(db: sqlite3.Connection, machine_id: int, upload_dir: str) -> None:
@@ -428,6 +482,12 @@ def delete_machine_parts(db: sqlite3.Connection, machine_id: int, upload_dir: st
         ).fetchall()
         for image in images:
             delete_image(upload_dir, image["filename"])
+        attachments = db.execute(
+            f"SELECT filename FROM spare_part_attachments WHERE part_id IN ({orphan_query})",
+            orphan_params,
+        ).fetchall()
+        for attachment in attachments:
+            delete_image(upload_dir, attachment["filename"])
         part_images = db.execute(
             f"SELECT image FROM spare_parts WHERE id IN ({orphan_query})", orphan_params
         ).fetchall()
@@ -767,16 +827,28 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             """
         ).fetchall()
         images_by_part: dict[int, list[sqlite3.Row]] = {}
+        attachments_by_part: dict[int, list[sqlite3.Row]] = {}
         if rows:
             placeholders = ", ".join("?" for _ in rows)
+            part_ids = [row["id"] for row in rows]
             for image in get_db().execute(
                 f"SELECT id, part_id FROM spare_part_images WHERE part_id IN ({placeholders}) ORDER BY id",
-                [row["id"] for row in rows],
+                part_ids,
             ):
                 images_by_part.setdefault(image["part_id"], []).append(image)
+            for attachment in get_db().execute(
+                f"SELECT id, part_id, original_filename FROM spare_part_attachments "
+                f"WHERE part_id IN ({placeholders}) ORDER BY id",
+                part_ids,
+            ):
+                attachments_by_part.setdefault(attachment["part_id"], []).append(attachment)
         needle = query.casefold()
         parts = [
-            {**dict(part), "images": images_by_part.get(part["id"], [])}
+            {
+                **dict(part),
+                "images": images_by_part.get(part["id"], []),
+                "attachments": attachments_by_part.get(part["id"], []),
+            }
             for part in rows
             if (not needle or needle in " ".join(
                 str(part[field] or "")
@@ -801,16 +873,28 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             """,
             (machine_id,)).fetchall()
         images_by_part: dict[int, list[sqlite3.Row]] = {}
+        attachments_by_part: dict[int, list[sqlite3.Row]] = {}
         if rows:
             placeholders = ", ".join("?" for _ in rows)
+            part_ids = [row["id"] for row in rows]
             for image in get_db().execute(
                 f"SELECT id, part_id FROM spare_part_images WHERE part_id IN ({placeholders}) ORDER BY id",
-                [row["id"] for row in rows],
+                part_ids,
             ):
                 images_by_part.setdefault(image["part_id"], []).append(image)
+            for attachment in get_db().execute(
+                f"SELECT id, part_id, original_filename FROM spare_part_attachments "
+                f"WHERE part_id IN ({placeholders}) ORDER BY id",
+                part_ids,
+            ):
+                attachments_by_part.setdefault(attachment["part_id"], []).append(attachment)
         needle = query.casefold()
         parts = [
-            {**dict(part), "images": images_by_part.get(part["id"], [])}
+            {
+                **dict(part),
+                "images": images_by_part.get(part["id"], []),
+                "attachments": attachments_by_part.get(part["id"], []),
+            }
             for part in rows
             if (not needle or needle in f"{part['name']} {part['sku'] or ''}".casefold())
             and (not low_only or is_low(part))
@@ -843,7 +927,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             else:
                 legacy_machine_id = request.form.get("machine_id", type=int)
                 selected_machine_ids = {legacy_machine_id} if legacy_machine_id else set()
-            new_images: list[str] = []
+            new_files: list[tuple[str, bool, str]] = []
             try:
                 name = request.form.get("name", "").strip()
                 if not name:
@@ -902,19 +986,18 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     **{key: request.form.get(key, "").strip() or None
                        for key in ("sku", "category", "location", "notes")},
                 }
-                uploads = [
-                    upload for upload in request.files.getlist("images")
-                    if upload and upload.filename
-                ]
+                uploads = [upload for upload in request.files.getlist("files")
+                           if upload and upload.filename]
+                image_only_uploads = False
                 if not uploads:
-                    uploads = [
-                        upload for upload in request.files.getlist("image")
+                    uploads = [upload for upload in request.files.getlist("images")
+                               if upload and upload.filename]
+                    image_only_uploads = bool(uploads)
+                if not uploads:
+                    uploads = [upload for upload in request.files.getlist("image")
                         if upload and upload.filename
                     ]
-                for upload in uploads:
-                    new_images.append(save_image(
-                        upload, app.config["UPLOAD_DIR"], app.config.get("MAX_CONTENT_LENGTH")
-                    ))
+                    image_only_uploads = bool(uploads)
                 remove_all = bool(request.form.get("remove_image")) and not uploads
                 data["updated_at"] = _now()
                 with db:
@@ -928,6 +1011,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                         part_id = db.execute(
                             f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                             list(data.values())).lastrowid
+                    _part_dir(app.config["UPLOAD_DIR"], part_id).mkdir(parents=True, exist_ok=True)
                     db.execute("DELETE FROM spare_part_machines WHERE part_id = ?", (part_id,))
                     db.executemany(
                         "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
@@ -938,16 +1022,49 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                         image for image in current_images
                         if remove_all or image["id"] in remove_ids
                     ]
+                    current_attachments = attachment_rows(db, part_id)
+                    remove_attachment_ids: set[int] = set()
+                    for raw_id in request.form.getlist("remove_attachments"):
+                        try:
+                            remove_attachment_ids.add(int(raw_id))
+                        except ValueError:
+                            raise ValueError("Nieprawidłowy plik do usunięcia.") from None
+                    removed_attachments = [
+                        attachment for attachment in current_attachments
+                        if attachment["id"] in remove_attachment_ids
+                    ]
                     for image in removed_images:
                         db.execute(
                             "DELETE FROM spare_part_images WHERE id = ? AND part_id = ?",
                             (image["id"], part_id),
                         )
-                    for filename in new_images:
+                    for attachment in removed_attachments:
                         db.execute(
-                            "INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
-                            (part_id, filename, data["updated_at"]),
+                            "DELETE FROM spare_part_attachments WHERE id = ? AND part_id = ?",
+                            (attachment["id"], part_id),
                         )
+                    for upload in uploads:
+                        new_file = _save_part_file(
+                            upload, app.config["UPLOAD_DIR"], part_id,
+                            app.config.get("MAX_CONTENT_LENGTH"),
+                        )
+                        new_files.append(new_file)
+                        filename, is_image, original_filename = new_file
+                        if image_only_uploads and not is_image:
+                            raise ValueError("Zdjęcie musi być w formacie PNG, JPG, GIF lub WEBP.")
+                        if is_image:
+                            db.execute(
+                                "INSERT INTO spare_part_images(part_id, filename, created_at) "
+                                "VALUES (?, ?, ?)",
+                                (part_id, filename, data["updated_at"]),
+                            )
+                        else:
+                            db.execute(
+                                "INSERT INTO spare_part_attachments"
+                                "(part_id, filename, original_filename, created_at) "
+                                "VALUES (?, ?, ?, ?)",
+                                (part_id, filename, original_filename, data["updated_at"]),
+                            )
                     first_image = db.execute(
                         "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id LIMIT 1",
                         (part_id,),
@@ -958,6 +1075,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     )
                 for image in removed_images:
                     delete_image(app.config["UPLOAD_DIR"], image["filename"])
+                for attachment in removed_attachments:
+                    delete_image(app.config["UPLOAD_DIR"], attachment["filename"])
                 log("update_part" if part else "create_part",
                     f"{'Zaktualizowano' if part else 'Dodano'} część „{name}” (stan {data['quantity']:g}).", part_id)
                 flash("Część została zapisana.", "success")
@@ -965,16 +1084,22 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
                     "parts_list", machine_id=redirect_machine_id or primary_machine_id
                 ))
             except ValueError as exc:
-                for filename in new_images:
+                for filename, _, _ in new_files:
                     delete_image(app.config["UPLOAD_DIR"], filename)
                 flash(str(exc), "error")
+            except sqlite3.Error:
+                for filename, _, _ in new_files:
+                    delete_image(app.config["UPLOAD_DIR"], filename)
+                raise
         machines = db.execute(
             "SELECT id, name, machine_type, serial_number FROM machines "
             "ORDER BY name COLLATE NOCASE"
         ).fetchall()
         images = image_rows(db, part["id"]) if part else []
+        attachments = attachment_rows(db, part["id"]) if part else []
         return render_template("part_form.html", part=part, values=values, machines=machines,
-                               selected_machine_ids=selected_machine_ids, images=images)
+                               selected_machine_ids=selected_machine_ids, images=images,
+                               attachments=attachments)
 
     @app.route("/parts/new", methods=["GET", "POST"])
     def part_new():
@@ -1114,6 +1239,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         part = part_or_404(part_id)
         db = get_db()
         images = image_rows(db, part_id)
+        attachments = attachment_rows(db, part_id)
         with db:
             db.execute("UPDATE record_parts SET part_id = NULL WHERE part_id = ?", (part_id,))
             db.execute("DELETE FROM spare_part_machines WHERE part_id = ?", (part_id,))
@@ -1121,6 +1247,8 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             db.execute("DELETE FROM spare_parts WHERE id = ?", (part_id,))
         for image in images:
             delete_image(app.config["UPLOAD_DIR"], image["filename"])
+        for attachment in attachments:
+            delete_image(app.config["UPLOAD_DIR"], attachment["filename"])
         delete_image(app.config["UPLOAD_DIR"], part["image"])
         log("delete_part", f"Usunięto część „{part['name']}”.", part_id)
         flash("Część została usunięta.", "success")
@@ -1147,6 +1275,47 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
         if image is None:
             abort(404)
         return send_from_directory(_image_dir(app.config["UPLOAD_DIR"]).resolve(), image["filename"])
+
+    @app.route("/parts/<int:part_id>/file/<int:file_id>")
+    def part_attachment(part_id: int, file_id: int):
+        attachment = get_db().execute(
+            "SELECT filename, original_filename FROM spare_part_attachments "
+            "WHERE id = ? AND part_id = ?",
+            (file_id, part_id),
+        ).fetchone()
+        if attachment is None:
+            abort(404)
+        response = send_from_directory(
+            _image_dir(app.config["UPLOAD_DIR"]).resolve(),
+            attachment["filename"],
+            as_attachment=True,
+            download_name=attachment["original_filename"],
+            mimetype="application/octet-stream",
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.route("/api/parts/<int:part_id>/files/<int:file_id>", methods=["DELETE"])
+    def delete_part_attachment_api(part_id: int, file_id: int):
+        require("can_edit_records")
+        part = part_or_404(part_id)
+        db = get_db()
+        attachment = db.execute(
+            "SELECT id, filename, original_filename FROM spare_part_attachments "
+            "WHERE id = ? AND part_id = ?",
+            (file_id, part_id),
+        ).fetchone()
+        if attachment is None:
+            abort(404)
+        with db:
+            db.execute(
+                "DELETE FROM spare_part_attachments WHERE id = ? AND part_id = ?",
+                (file_id, part_id),
+            )
+            db.execute("UPDATE spare_parts SET updated_at = ? WHERE id = ?", (_now(), part_id))
+        delete_image(app.config["UPLOAD_DIR"], attachment["filename"])
+        log("update_part", f"Usunięto plik części „{part['name']}”.", part_id)
+        return jsonify({"deleted": True, "file_id": file_id})
 
     @app.route("/api/parts/<int:part_id>/images/<int:image_id>", methods=["DELETE"])
     def delete_part_image_api(part_id: int, image_id: int):

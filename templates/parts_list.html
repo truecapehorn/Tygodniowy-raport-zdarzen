@@ -40,7 +40,16 @@
                     data-stock-url="{{ url_for('part_stock', part_id=p.id) }}"
                     data-delete-url="{{ url_for('part_delete', part_id=p.id) }}"
                     data-copy-url="{{ url_for('part_copy', part_id=p.id) }}">
-                    <td class="part-image-cell">{% for image in p.images %}<a href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>{% endfor %}</td>
+                    <td class="part-image-cell">
+                        {% for image in p.images %}
+                        <a class="part-image-item{% if not loop.first %} u-display-none{% endif %}" href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>
+                        {% endfor %}
+                        <span class="part-file-data u-display-none">
+                            {% for attachment in p.attachments %}
+                            <a class="part-attachment-link" href="{{ url_for('part_attachment', part_id=p.id, file_id=attachment.id) }}">{{ attachment.original_filename }}</a>
+                            {% endfor %}
+                        </span>
+                    </td>
                     <td>{{ p.name }}{% if p.category %}<br><span class="text-muted text-sm">{{ p.category }}</span>{% endif %}</td>
                     <td>{{ p.sku or '' }}</td>
                     <td data-sort-value="{{ p.quantity }}">{{ '%g'|format(p.quantity) }} {{ p.unit }}</td>

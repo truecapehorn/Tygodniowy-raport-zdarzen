@@ -68,10 +68,8 @@ def register(app, get_db, has_permission, log_activity):
                 if _header_key(row[field] or "") == _header_key(data[field]):
                     raise ValueError("Ta część już istnieje dla wybranej maszyny.")
             photo = request.files.get("photo")
-            if photo and photo.filename:
-                filename = save_image(photo, app.config["UPLOAD_DIR"], app.config.get("MAX_CONTENT_LENGTH"))
             stamp = _now()
-            data.update(machine_id=machine["id"], image=filename, created_at=stamp, updated_at=stamp)
+            data.update(machine_id=machine["id"], image=None, created_at=stamp, updated_at=stamp)
             with db:
                 part_id = db.execute(
                     f"INSERT INTO spare_parts({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
@@ -80,7 +78,12 @@ def register(app, get_db, has_permission, log_activity):
                     "INSERT INTO spare_part_machines(part_id, machine_id) VALUES (?, ?)",
                     (part_id, machine["id"]),
                 )
-                if filename:
+                if photo and photo.filename:
+                    filename = save_image(
+                        photo, app.config["UPLOAD_DIR"],
+                        app.config.get("MAX_CONTENT_LENGTH"), part_id,
+                    )
+                    db.execute("UPDATE spare_parts SET image = ? WHERE id = ?", (filename, part_id))
                     db.execute("INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, ?)",
                                (part_id, filename, stamp))
                 db.execute("INSERT INTO mobile_uploads VALUES (?, ?)", (client_id, part_id))

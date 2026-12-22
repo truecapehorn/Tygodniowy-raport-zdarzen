@@ -125,7 +125,8 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn("/api/parts/duplicates?", page)
         self.assertIn("Czy mimo to dodać ją jako osobną część?", page)
         self.assertGreater(page.index('id="part-image-zone"'), page.index('id="notes"'))
-        self.assertIn('id="images" name="images" type="file" accept="image/*" multiple', page)
+        self.assertIn('id="part-files" name="files" type="file" multiple', page)
+        self.assertIn("PDF, arkusze, pliki tekstowe", page)
         self.assertIn("Array.from(event.dataTransfer.files)", page)
         self.assertIn("event.clipboardData?.files", page)
 
@@ -482,6 +483,11 @@ class SparePartsTests(unittest.TestCase):
 
         page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
         self.assertEqual(page.count("/image/"), 4)
+        self.assertEqual(page.count('class="part-image-item u-display-none"'), 1)
+        self.assertEqual(page.count('class="part-image-item"'), 1)
+        catalog = self.client.get("/parts/list").get_data(as_text=True)
+        self.assertEqual(catalog.count('class="part-image-item u-display-none"'), 1)
+        self.assertEqual(catalog.count('class="part-image-item"'), 1)
         first_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / images[0]["filename"]
         second_path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / images[1]["filename"]
         self.assertTrue(first_path.is_file())
@@ -530,6 +536,73 @@ class SparePartsTests(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertIn("zaktualizowano: 1", imported.get_data(as_text=True))
+
+    def test_part_files_are_saved_in_id_directory_downloaded_and_removed(self):
+        response = self.client.post(
+            "/parts/new",
+            data={
+                "machine_id": str(self.machine),
+                "name": "Sterownik",
+                "quantity": "1",
+                "min_quantity": "0",
+                "files": [
+                    (io.BytesIO(b"%PDF-test"), "instrukcja.pdf"),
+                    (io.BytesIO(b"kolumna;wartosc\nA;1"), "dane.txt"),
+                    (io.BytesIO(b"excel bytes"), "tabela.xlsx"),
+                ],
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        part_id = self.part()["id"]
+        attachments = get_db().execute(
+            "SELECT id, filename, original_filename FROM spare_part_attachments "
+            "WHERE part_id = ? ORDER BY id",
+            (part_id,),
+        ).fetchall()
+        self.assertEqual(
+            [item["original_filename"] for item in attachments],
+            ["instrukcja.pdf", "dane.txt", "tabela.xlsx"],
+        )
+        for item in attachments:
+            path = Path(self.app.config["UPLOAD_DIR"]) / "parts" / item["filename"]
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.parent.name, str(part_id))
+
+        edit_page = self.client.get(f"/parts/{part_id}/edit").get_data(as_text=True)
+        self.assertIn("instrukcja.pdf", edit_page)
+        downloaded = self.client.get(f"/parts/{part_id}/file/{attachments[0]['id']}")
+        self.assertEqual(downloaded.data, b"%PDF-test")
+        self.assertIn("attachment;", downloaded.headers["Content-Disposition"])
+        self.assertEqual(downloaded.headers["X-Content-Type-Options"], "nosniff")
+        downloaded.close()
+
+        updated = self.client.post(
+            f"/parts/{part_id}/edit",
+            data={
+                "machine_id": str(self.machine),
+                "name": "Sterownik",
+                "quantity": "1",
+                "min_quantity": "0",
+                "files": [(io.BytesIO(b"nowy opis"), "opis.txt")],
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(updated.status_code, 302)
+        self.assertEqual(
+            get_db().execute(
+                "SELECT COUNT(*) FROM spare_part_attachments WHERE part_id = ?", (part_id,)
+            ).fetchone()[0],
+            4,
+        )
+
+        deleted = self.client.delete(
+            f"/api/parts/{part_id}/files/{attachments[0]['id']}"
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(
+            (Path(self.app.config["UPLOAD_DIR"]) / "parts" / attachments[0]["filename"]).exists()
+        )
 
     def test_existing_single_image_field_is_migrated(self):
         filename = "legacy.png"
