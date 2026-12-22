@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app import create_app, get_db, init_db, restore_from_record_trash
 from openpyxl import Workbook, load_workbook
+from parts import migrate_legacy_image_directories
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 16
 
@@ -621,14 +622,81 @@ class SparePartsTests(unittest.TestCase):
 
         init_db()
 
+        part = get_db().execute(
+            "SELECT id, image FROM spare_parts WHERE image LIKE '%legacy.png'"
+        ).fetchone()
         row = get_db().execute(
-            "SELECT filename FROM spare_part_images WHERE filename = ?", (filename,)
+            "SELECT filename FROM spare_part_images WHERE part_id = ?", (part["id"],)
         ).fetchone()
         self.assertIsNotNone(row)
-        part = get_db().execute("SELECT id FROM spare_parts WHERE image = ?", (filename,)).fetchone()
+        expected_filename = f"{part['id']}/{filename}"
+        self.assertEqual(row["filename"], expected_filename)
+        self.assertEqual(part["image"], expected_filename)
+        self.assertFalse((image_dir / filename).exists())
+        self.assertTrue((image_dir / expected_filename).is_file())
         self.assertEqual(get_db().execute(
             "SELECT machine_id FROM spare_part_machines WHERE part_id = ?", (part["id"],)
         ).fetchone()["machine_id"], self.machine)
+
+    def test_legacy_images_move_into_part_folders_and_update_database_paths(self):
+        self.add_part(name="Legacy")
+        first_id = self.part()["id"]
+        second_response = self.client.post(
+            "/parts/new",
+            data={
+                "machine_id": self.machine,
+                "name": "Legacy collision",
+                "quantity": 1,
+                "min_quantity": 0,
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(second_response.status_code, 302)
+        second_id = get_db().execute(
+            "SELECT id FROM spare_parts WHERE name = 'Legacy collision'"
+        ).fetchone()["id"]
+
+        image_dir = Path(self.app.config["UPLOAD_DIR"]) / "parts"
+        image_dir.mkdir(parents=True, exist_ok=True)
+        first_source = image_dir / "legacy.png"
+        second_source = image_dir / "legacy-collision.png"
+        first_source.write_bytes(PNG)
+        second_source.write_bytes(b"source image")
+        collision_target = image_dir / str(second_id) / second_source.name
+        collision_target.parent.mkdir(parents=True, exist_ok=True)
+        collision_target.write_bytes(b"existing file")
+
+        db = get_db()
+        db.executemany(
+            "INSERT INTO spare_part_images(part_id, filename, created_at) VALUES (?, ?, 'now')",
+            [(first_id, first_source.name), (second_id, second_source.name)],
+        )
+        db.executemany(
+            "UPDATE spare_parts SET image = ? WHERE id = ?",
+            [(first_source.name, first_id), (second_source.name, second_id)],
+        )
+        db.commit()
+
+        self.assertEqual(migrate_legacy_image_directories(db, self.app.config["UPLOAD_DIR"]), 2)
+        first = db.execute(
+            "SELECT filename FROM spare_part_images WHERE part_id = ?", (first_id,)
+        ).fetchone()["filename"]
+        second = db.execute(
+            "SELECT filename FROM spare_part_images WHERE part_id = ?", (second_id,)
+        ).fetchone()["filename"]
+        self.assertEqual(first, f"{first_id}/legacy.png")
+        self.assertTrue(second.startswith(f"{second_id}/"))
+        self.assertNotEqual(second, f"{second_id}/legacy-collision.png")
+        self.assertFalse(first_source.exists())
+        self.assertFalse(second_source.exists())
+        self.assertEqual((image_dir / first).read_bytes(), PNG)
+        self.assertEqual(collision_target.read_bytes(), b"existing file")
+        self.assertEqual((image_dir / second).read_bytes(), b"source image")
+        self.assertEqual(
+            db.execute("SELECT image FROM spare_parts WHERE id = ?", (first_id,)).fetchone()["image"],
+            first,
+        )
+        self.assertEqual(migrate_legacy_image_directories(db, self.app.config["UPLOAD_DIR"]), 0)
 
     def test_usage_edit_delete_and_restore(self):
         self.add_part()

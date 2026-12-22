@@ -154,6 +154,66 @@ def migrate_legacy_images(db: sqlite3.Connection) -> None:
         )
 
 
+def migrate_legacy_image_directories(db: sqlite3.Connection, upload_dir: str) -> int:
+    """Move flat legacy part images into their ID directories and update database paths."""
+    root = _image_dir(upload_dir)
+    rows = db.execute(
+        "SELECT id, part_id, filename FROM spare_part_images ORDER BY id"
+    ).fetchall()
+    moved: list[tuple[Path, Path]] = []
+    migrated = 0
+    try:
+        with db:
+            for row in rows:
+                relative_path = PurePosixPath(row["filename"].replace("\\", "/"))
+                if (
+                    relative_path.is_absolute()
+                    or len(relative_path.parts) != 1
+                    or relative_path.name in {".", ".."}
+                    or ":" in relative_path.name
+                ):
+                    continue
+                old_name = relative_path.name
+                source = root / old_name
+                part_dir = _part_dir(upload_dir, row["part_id"])
+                target = part_dir / old_name
+                target_name = f"{row['part_id']}/{old_name}"
+                other_reference = db.execute(
+                    "SELECT 1 FROM spare_part_images WHERE filename = ? AND id != ?",
+                    (target_name, row["id"]),
+                ).fetchone()
+
+                if source.is_file():
+                    part_dir.mkdir(parents=True, exist_ok=True)
+                    while target.exists() or other_reference:
+                        target = part_dir / f"{uuid.uuid4().hex[:12]}_{old_name}"
+                        target_name = f"{row['part_id']}/{target.name}"
+                        other_reference = db.execute(
+                            "SELECT 1 FROM spare_part_images WHERE filename = ? AND id != ?",
+                            (target_name, row["id"]),
+                        ).fetchone()
+                    source.replace(target)
+                    moved.append((source, target))
+                elif not target.is_file() or other_reference:
+                    continue
+
+                db.execute(
+                    "UPDATE spare_part_images SET filename = ? WHERE id = ?",
+                    (target_name, row["id"]),
+                )
+                db.execute(
+                    "UPDATE spare_parts SET image = ? WHERE id = ? AND image = ?",
+                    (target_name, row["part_id"], old_name),
+                )
+                migrated += 1
+    except (OSError, sqlite3.Error):
+        for source, target in reversed(moved):
+            if target.is_file() and not source.exists():
+                target.replace(source)
+        raise
+    return migrated
+
+
 def _header_key(value: Any) -> str:
     normalized = unicodedata.normalize("NFKD", str(value))
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii").casefold()

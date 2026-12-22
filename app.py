@@ -4495,6 +4495,7 @@ def init_db() -> None:
         """
     )
     parts.migrate_legacy_images(db)
+    parts.migrate_legacy_image_directories(db, current_app_uploads())
     machine_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(machines)").fetchall()
     }
