@@ -16,13 +16,13 @@
     <div class="table-wrap">
         <table class="parts-sortable">
             <thead><tr>
+                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">ID (NR) <span aria-hidden="true">↕</span></button></th>
                 <th>Zdjęcie</th>
                 <th aria-sort="none"><button type="button" class="parts-sort-button">Nazwa <span aria-hidden="true">↕</span></button></th>
                 <th aria-sort="none"><button type="button" class="parts-sort-button">Kod / SKU <span aria-hidden="true">↕</span></button></th>
                 <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Stan <span aria-hidden="true">↕</span></button></th>
                 <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Minimum <span aria-hidden="true">↕</span></button></th>
                 <th aria-sort="none"><button type="button" class="parts-sort-button">Lokalizacja <span aria-hidden="true">↕</span></button></th>
-                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">Koszt netto [PLN] <span aria-hidden="true">↕</span></button></th>
                 <th>Akcje</th>
             </tr></thead>
             <tbody>
@@ -40,6 +40,7 @@
                     data-stock-url="{{ url_for('part_stock', part_id=p.id) }}"
                     data-delete-url="{{ url_for('part_delete', part_id=p.id) }}"
                     data-copy-url="{{ url_for('part_copy', part_id=p.id) }}">
+                    <td data-sort-value="{{ p.id }}">{{ p.id }}</td>
                     <td class="part-image-cell">
                         {% for image in p.images %}
                         <a class="part-image-item{% if not loop.first %} u-display-none{% endif %}" href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>
@@ -55,7 +56,6 @@
                     <td data-sort-value="{{ p.quantity }}">{{ '%g'|format(p.quantity) }} {{ p.unit }}</td>
                     <td data-sort-value="{{ p.min_quantity }}">{% if p.quantity <= p.min_quantity %}<span class="part-badge">⚠ {{ '%g'|format(p.min_quantity) }}</span>{% else %}{{ '%g'|format(p.min_quantity) }}{% endif %}</td>
                     <td>{{ p.location or '' }}</td>
-                    <td data-sort-value="{{ p.unit_cost if p.unit_cost is not none else '' }}">{{ '%.2f'|format(p.unit_cost) if p.unit_cost is not none else '' }}</td>
                     <td>
                         <div class="part-actions">
                         {% if can_edit %}

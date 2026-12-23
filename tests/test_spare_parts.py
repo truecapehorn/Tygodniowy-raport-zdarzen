@@ -188,6 +188,10 @@ class SparePartsTests(unittest.TestCase):
         page = self.client.get(f"/parts/machine/{self.machine}").get_data(as_text=True)
         self.assertIn('class="part-detail-row" tabindex="0" aria-haspopup="dialog"', page)
         table = page[page.index('<table class="parts-sortable">'):page.index("</table>")]
+        self.assertIn(">ID (NR)", table)
+        self.assertLess(table.index(">ID (NR)"), table.index(">Zdjęcie"))
+        self.assertNotIn("Koszt netto [PLN]", table)
+        self.assertIn(f'<td data-sort-value="{self.part()["id"]}">{self.part()["id"]}</td>', table)
         self.assertNotIn(">Edytuj</a>", table)
         self.assertNotIn(">Usuń</button>", table)
         for field in ("data-sku=\"LOZ-6204\"", "data-category=\"Łożyska\"",
@@ -234,6 +238,10 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn('class="parts-sort-button">Maszyna', page)
         self.assertIn('data-machine="Prasa · P1 · S1, Tokarka · T1 · S2"', page)
         self.assertIn('data-sku="LOZ-6204"', page)
+        table = page[page.index('<table class="parts-sortable">'):page.index("</table>")]
+        self.assertIn(">ID (NR)", table)
+        self.assertLess(table.index(">ID (NR)"), table.index(">Zdjęcie"))
+        self.assertNotIn("Koszt netto [PLN]", table)
         self.assertIn('id="part-details-modal"', page)
         self.assertIn('id="part-modal-edit"', page)
         self.assertIn('href="/mobile/parts"', page)
@@ -260,8 +268,11 @@ class SparePartsTests(unittest.TestCase):
                 self.assertEqual(page.count('class="parts-sort-button"'), sortable_columns)
                 self.assertIn('aria-sort="none"', page)
                 self.assertIn('/static/js/parts_sort.js', page)
-        self.assertIn('data-sort-type="number"', pages[0][0])
-        self.assertIn('data-sort-value="12.5"', pages[1][0])
+        catalog_table = pages[1][0][pages[1][0].index('<table class="parts-sortable">'):pages[1][0].index("</table>")]
+        self.assertIn('data-sort-value="1">1</td>', catalog_table)
+        self.assertNotIn("Koszt netto [PLN]", catalog_table)
+        self.assertIn('data-sort-type="number"', catalog_table)
+        self.assertIn('data-unit-cost="12.50"', pages[1][0])
         self.assertIn('data-sort-value="10.0"', pages[2][0])
 
     def test_part_copy_assigns_same_part_and_shared_stock_to_another_machine(self):
