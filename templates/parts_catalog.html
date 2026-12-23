@@ -15,7 +15,7 @@
     <div class="table-wrap">
         <table class="parts-sortable">
             <thead><tr>
-                <th data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">ID (NR) <span aria-hidden="true">↕</span></button></th>
+                <th class="parts-id-column" data-sort-type="number" aria-sort="none"><button type="button" class="parts-sort-button">ID (NR) <span aria-hidden="true">↕</span></button></th>
                 <th>Zdjęcie</th>
                 <th aria-sort="none"><button type="button" class="parts-sort-button">Nazwa <span aria-hidden="true">↕</span></button></th>
                 <th aria-sort="none"><button type="button" class="parts-sort-button">Maszyna <span aria-hidden="true">↕</span></button></th>
@@ -40,7 +40,7 @@
                     data-stock-url="{{ url_for('part_stock', part_id=p.id) }}"
                     data-delete-url="{{ url_for('part_delete', part_id=p.id) }}"
                     data-copy-url="{{ url_for('part_copy', part_id=p.id) }}">
-                    <td data-sort-value="{{ p.id }}">{{ p.id }}</td>
+                    <td class="parts-id-column" data-sort-value="{{ p.id }}">{{ p.id }}</td>
                     <td class="part-image-cell">
                         {% for image in p.images %}
                         <a class="part-image-item{% if not loop.first %} u-display-none{% endif %}" href="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" target="_blank" rel="noopener"><img class="part-thumb" src="{{ url_for('part_image_by_id', part_id=p.id, image_id=image.id) }}" alt="{{ p.name }}"></a>

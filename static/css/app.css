@@ -1452,6 +1452,11 @@ body { font-family: Arial, sans-serif; margin: 2rem; }
 .stats-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
 
 /* Części zamienne */
+.parts-id-column {
+    width: 3.5rem;
+    padding-inline: 0.4rem;
+    white-space: nowrap;
+}
 .parts-machine-table tbody a,
 .parts-machine-table tbody a:visited {
     color: var(--text);

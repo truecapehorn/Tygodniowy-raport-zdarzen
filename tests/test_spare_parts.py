@@ -191,7 +191,11 @@ class SparePartsTests(unittest.TestCase):
         self.assertIn(">ID (NR)", table)
         self.assertLess(table.index(">ID (NR)"), table.index(">Zdjęcie"))
         self.assertNotIn("Koszt netto [PLN]", table)
-        self.assertIn(f'<td data-sort-value="{self.part()["id"]}">{self.part()["id"]}</td>', table)
+        self.assertIn(
+            f'<td class="parts-id-column" data-sort-value="{self.part()["id"]}">'
+            f'{self.part()["id"]}</td>',
+            table,
+        )
         self.assertNotIn(">Edytuj</a>", table)
         self.assertNotIn(">Usuń</button>", table)
         for field in ("data-sku=\"LOZ-6204\"", "data-category=\"Łożyska\"",
