@@ -14,6 +14,21 @@ def register(app, get_db, has_permission, log_activity):
     def can_add():
         return bool(app.config.get("TESTING")) or has_permission("can_create_records")
 
+    def can_access_parts():
+        return bool(app.config.get("TESTING")) or any(
+            has_permission(permission)
+            for permission in (
+                "can_view_records",
+                "can_create_records",
+                "can_edit_records",
+                "can_delete_records",
+            )
+        )
+
+    def require_parts_access():
+        if not can_access_parts():
+            abort(403)
+
     def clean(form):
         data = {key: str(form.get(key) or "").strip() or None for key in TEXT}
         if not data["name"]:
@@ -29,6 +44,7 @@ def register(app, get_db, has_permission, log_activity):
 
     @app.route("/mobile/parts")
     def mobile_parts():
+        require_parts_access()
         return render_template("mobile_parts.html", can_add=can_add())
 
     @app.route("/mobile/<any('sw.js','manifest.webmanifest'):name>")
@@ -37,6 +53,7 @@ def register(app, get_db, has_permission, log_activity):
 
     @app.route("/mobile/api/machines")
     def mobile_machines():
+        require_parts_access()
         rows = get_db().execute("SELECT id, name, machine_type, serial_number FROM machines "
                                 "ORDER BY name COLLATE NOCASE")
         return jsonify([dict(row) for row in rows])

@@ -590,6 +590,18 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
             "can_delete": allowed("can_delete_records"),
         }
 
+    def require_parts_access() -> None:
+        if not any(
+            allowed(permission)
+            for permission in (
+                "can_view_records",
+                "can_create_records",
+                "can_edit_records",
+                "can_delete_records",
+            )
+        ):
+            abort(403)
+
     def require(permission: str) -> None:
         if not allowed(permission):
             abort(403)
@@ -832,6 +844,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts")
     def parts_machines():
+        require_parts_access()
         query = request.args.get("q", "").strip()
         needle = query.casefold()
         machines = get_db().execute(
@@ -866,6 +879,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts/list")
     def parts_catalog():
+        require_parts_access()
         query = request.args.get("q", "").strip()
         low_only = request.args.get("low") == "1"
         rows = get_db().execute(
@@ -922,6 +936,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts/machine/<int:machine_id>")
     def parts_list(machine_id: int):
+        require_parts_access()
         machine = machine_or_404(machine_id)
         query = request.args.get("q", "").strip()
         low_only = request.args.get("low") == "1"
@@ -1316,6 +1331,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts/<int:part_id>/image")
     def part_image(part_id: int):
+        require_parts_access()
         part = part_or_404(part_id)
         first_image = get_db().execute(
             "SELECT filename FROM spare_part_images WHERE part_id = ? ORDER BY id LIMIT 1",
@@ -1328,6 +1344,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts/<int:part_id>/image/<int:image_id>")
     def part_image_by_id(part_id: int, image_id: int):
+        require_parts_access()
         image = get_db().execute(
             "SELECT filename FROM spare_part_images WHERE id = ? AND part_id = ?",
             (image_id, part_id),
@@ -1338,6 +1355,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
 
     @app.route("/parts/<int:part_id>/file/<int:file_id>")
     def part_attachment(part_id: int, file_id: int):
+        require_parts_access()
         attachment = get_db().execute(
             "SELECT filename, original_filename FROM spare_part_attachments "
             "WHERE id = ? AND part_id = ?",
@@ -1408,6 +1426,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
     @app.route("/api/parts")
     def parts_api():
         """Katalog do wyboru w rekordzie; części wskazanej maszyny na początku."""
+        require_parts_access()
         key = tuple(request.args.get(k, "").strip() for k in ("machine_name", "machine_type", "serial_number"))
         rows = get_db().execute(
             """
@@ -1429,6 +1448,7 @@ def register(app: Any, get_db: Callable, has_permission: Callable, log_activity:
     @app.route("/api/parts/duplicates")
     def parts_duplicates_api():
         """Find existing catalog entries with the same normalized name or SKU."""
+        require_parts_access()
         name_key = _part_match_key(request.args.get("name", ""))
         sku_key = _part_match_key(request.args.get("sku", ""))
         if not name_key and not sku_key:

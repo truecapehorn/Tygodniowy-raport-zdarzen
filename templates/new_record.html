@@ -146,6 +146,7 @@
     <div id="attach-zone" class="u-border-2px-dashed-var-border u-border-radius-8px u-padding-1-5rem u-text-align-center u-color-var-muted u-font-size-85rem u-cursor-pointer u-transition-border-color-15s">
         Przeciągnij tu pliki lub kliknij aby wybrać
         <input type="file" id="attach-input" name="attachments" multiple
+               form="main-form"
                accept="image/*,.pdf,.doc,.docx,.txt,.xls,.xlsx,.csv,.zip,.rar"
               class="u-display-none">
     </div>
@@ -292,7 +293,7 @@
     });
 
     // Zwykłe wysłanie formularza (komunikaty nie giną); wklejone i upuszczone pliki trafiają do pola plików.
-    const mainForm = document.querySelector('form');
+    const mainForm = document.getElementById('main-form');
     mainForm.addEventListener('submit', () => {
         const transfer = new DataTransfer();
         uploadFiles.forEach(f => transfer.items.add(f));

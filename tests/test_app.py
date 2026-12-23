@@ -73,6 +73,43 @@ class RepairReportAppTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_new_record_saves_attachments_from_file_picker(self):
+        response = self.client.get("/new")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        input_start = page.index('<input type="file" id="attach-input"')
+        input_tag = page[input_start:page.index(">", input_start) + 1]
+        self.assertIn('form="main-form"', input_tag)
+
+        response = self.client.post(
+            "/new",
+            data={
+                "occurrence_at": "2026-09-21T08:00",
+                "machine_name": "Maszyna z załącznikiem",
+                "machine_type": "Testowa",
+                "serial_number": "ATT-001",
+                "event_type": "Awaria",
+                "description": "Rekord z załącznikiem",
+                "attachments": (io.BytesIO(b"zalacznik z formularza"), "raport.txt", "text/plain"),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        with self.app.app_context():
+            record = get_db().execute(
+                "SELECT id FROM repair_records WHERE description = ?",
+                ("Rekord z załącznikiem",),
+            ).fetchone()
+            attachment = get_db().execute(
+                "SELECT filename, original_name FROM attachments WHERE record_id = ?",
+                (record["id"],),
+            ).fetchone()
+        self.assertEqual(attachment["original_name"], "raport.txt")
+        self.assertEqual(
+            (Path(self.app.config["UPLOAD_DIR"]) / str(record["id"]) / attachment["filename"]).read_bytes(),
+            b"zalacznik z formularza",
+        )
+
     def test_pdf_page_numbers_include_total_pages(self):
         page_numbers = []
 

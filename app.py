@@ -1445,7 +1445,25 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if user is None:
                 session.clear()
                 return redirect(url_for("login"))
-            if not bool(user["can_view_records"]) and request.endpoint not in {"logout", "login"}:
+            parts_request = (
+                request.path == "/parts"
+                or request.path.startswith(("/parts/", "/api/parts/", "/mobile/parts/", "/mobile/api/"))
+                or request.path in {"/api/parts", "/mobile/parts"}
+            )
+            has_parts_permission = any(
+                user_has_permission(permission)
+                for permission in (
+                    "can_view_records",
+                    "can_create_records",
+                    "can_edit_records",
+                    "can_delete_records",
+                )
+            )
+            if (
+                not bool(user["can_view_records"])
+                and request.endpoint not in {"logout", "login"}
+                and not (parts_request and has_parts_permission)
+            ):
                 flash("Brak uprawnień do przeglądania rekordów.", "error")
                 return redirect(url_for("logout"))
 

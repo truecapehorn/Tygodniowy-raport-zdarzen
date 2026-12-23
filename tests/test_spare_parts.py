@@ -30,6 +30,72 @@ class SparePartsTests(unittest.TestCase):
         self.ctx.pop()
         self.tmp.cleanup()
 
+    def test_spare_parts_access_uses_user_permissions(self):
+        self.add_part()
+        part_id = self.part()["id"]
+        self.app.config.update(TESTING=False, REQUIRE_LOGIN=False)
+
+        self.assertNotIn('href="/parts"', self.client.get("/").get_data(as_text=True))
+        guest_paths = (
+            "/parts",
+            "/parts/list",
+            f"/parts/machine/{self.machine}",
+            "/api/parts",
+            "/api/parts/duplicates",
+            "/mobile/parts",
+            "/mobile/api/machines",
+            f"/parts/{part_id}/image",
+        )
+        for path in guest_paths:
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.post("/mobile/api/export").status_code, 403)
+
+        def create_user(username, *, can_view=0, can_create=0, can_edit=0, can_delete=0):
+            cursor = get_db().execute(
+                """
+                INSERT INTO users(
+                    username, password_hash, can_view_records, can_create_records,
+                    can_edit_records, can_delete_records, created_at, updated_at
+                ) VALUES (?, 'unused', ?, ?, ?, ?, '2026-01-01', '2026-01-01')
+                """,
+                (username, can_view, can_create, can_edit, can_delete),
+            )
+            get_db().commit()
+            return cursor.lastrowid
+
+        viewer_id = create_user("viewer", can_view=1)
+        with self.client.session_transaction() as session:
+            session.update(
+                logged_in=True, role="user", user_id=viewer_id, username="viewer"
+            )
+
+        for path in (
+            "/parts",
+            "/parts/list",
+            f"/parts/machine/{self.machine}",
+            "/api/parts",
+            "/api/parts/duplicates",
+            "/mobile/parts",
+            "/mobile/api/machines",
+        ):
+            with self.subTest(viewer_path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+        self.assertIn('href="/parts"', self.client.get("/").get_data(as_text=True))
+        self.assertEqual(self.client.get("/parts/new").status_code, 403)
+        self.assertEqual(self.client.post("/parts/new").status_code, 403)
+        self.assertEqual(self.client.post(f"/parts/{part_id}/delete").status_code, 403)
+        self.assertIsNotNone(self.part())
+
+        editor_id = create_user("editor", can_edit=1)
+        with self.client.session_transaction() as session:
+            session.update(
+                logged_in=True, role="user", user_id=editor_id, username="editor"
+            )
+        self.assertEqual(self.client.get("/parts").status_code, 200)
+        self.assertEqual(self.client.get(f"/parts/{part_id}/edit").status_code, 200)
+        self.assertEqual(self.client.get("/parts/new").status_code, 403)
+
     def add_part(self, quantity=10, minimum=2, **extra):
         data = {"machine_id": self.machine, "name": "Łożysko", "quantity": quantity,
                 "min_quantity": minimum, **extra}
