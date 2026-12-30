@@ -47,7 +47,7 @@ class MobilePartsTests(unittest.TestCase):
         self.assertIn("width: 100%;", page)
         self.assertIn("font-size: clamp(1.5rem, 6vw, 1.8rem)", page)
         self.assertIn('<strong>Skanuj naklejkę lub kod</strong>', page)
-        self.assertIn("Zrób zdjęcie etykiety albo wybierz obraz z urządzenia.", page)
+        self.assertIn("Zrób zdjęcie etykiety.", page)
         self.assertLess(page.index('id="photo-camera"'), page.index('id="photo"'))
         self.assertIn('<h2 id="export-heading">Eksport</h2>', page)
 
