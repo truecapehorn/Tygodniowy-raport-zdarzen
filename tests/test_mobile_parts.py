@@ -41,7 +41,11 @@ class MobilePartsTests(unittest.TestCase):
 
     def test_mobile_parts_page_has_clear_photo_actions_and_export_heading(self):
         page = self.client.get("/mobile/parts").get_data(as_text=True)
-        self.assertIn('class="back-button" href="/parts"', page)
+        back_button = '<a class="back-button" href="/parts">← Wróć do CMMS</a>'
+        self.assertIn(back_button, page)
+        self.assertGreater(page.index(back_button), page.index('<button id="xlsx">'))
+        self.assertIn("width: 100%;", page)
+        self.assertIn("font-size: clamp(1.5rem, 6vw, 1.8rem)", page)
         self.assertIn('<strong>Skanuj naklejkę lub kod</strong>', page)
         self.assertIn("Zrób zdjęcie etykiety albo wybierz obraz z urządzenia.", page)
         self.assertLess(page.index('id="photo-camera"'), page.index('id="photo"'))
