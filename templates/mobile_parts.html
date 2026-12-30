@@ -82,6 +82,8 @@ textarea { min-height: 96px; resize: vertical }
 .row label { margin-top: 14px }
 #lines:empty { display: none }
 #lines .row { margin-top: 10px }
+#lines strong { display: block }
+#lines summary { margin-top: 12px; cursor: pointer }
 #lines button, #queue button { width: auto; padding: 8px 12px }
 .upload-heading { margin-top: 20px; font-size: 1rem }
 .upload-card {
@@ -255,6 +257,7 @@ button:disabled { cursor: not-allowed; opacity: .6 }
 </section>
 <a class="back-button" href="/parts">← Wróć do CMMS</a>
 </main>
+<script src="/static/pwa/label.js"></script>
 <script src="/static/pwa/app.js"></script>
 </body>
 </html>

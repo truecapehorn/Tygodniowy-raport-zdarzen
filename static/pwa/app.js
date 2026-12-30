@@ -45,54 +45,57 @@ async function barcode(file){
   await load('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
   const d=document.body.appendChild(document.createElement('div')); d.id='reader'; d.hidden=true;
   try{return await new Html5Qrcode('reader').scanFile(file,false)}catch{}finally{d.remove()}}
-async function prepareOcrImage(file){
-  const image=await createImageBitmap(file), scale=Math.min(2,2200/Math.max(image.width,image.height));
-  const canvas=document.createElement('canvas');
-  canvas.width=Math.round(image.width*scale); canvas.height=Math.round(image.height*scale);
-  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-  image.close();
-  return canvas}
-function isReadableOcrLine(line){
-  const text=line.text.trim(), visible=[...text].filter(char=>!/\s/.test(char)).length;
-  const useful=[...text].filter(char=>/[A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż]/.test(char)).length;
-  return line.confidence>=65&&visible>2&&useful/visible>=.75}
 function assign(field,text){const i=f[field];
-  if(!i.value||confirm(`Zastąpić „${i.value}” tekstem „${text}”?`))i.value=text}
-function chip(text){const row=document.createElement('div'), s=document.createElement('span');
+  if(!i.value||i.value===text||confirm(`Zastąpić „${i.value}” tekstem „${text}”?`))i.value=text}
+function chip(text,fields=[['Nazwa','name'],['+','append'],['SKU','sku']]){
+  const row=document.createElement('div'), s=document.createElement('span');
   row.className='row'; s.textContent=text; row.append(s);
-  for(const [label,field] of [['Nazwa','name'],['SKU','sku']]){const b=document.createElement('button');
-    b.type='button'; b.textContent=label; b.onclick=()=>assign(field,text); row.append(b)}
+  for(const [label,field] of fields){const b=document.createElement('button');
+    b.type='button'; b.textContent=label;
+    if(field==='append')b.title='Doklej do nazwy';
+    b.onclick=()=>field==='append'?f.name.value=`${f.name.value} ${text}`.trim():assign(field,text); row.append(b)}
   $('#lines').append(row)}
+function group(title,texts,fields){if(!texts.length)return;
+  const h=document.createElement('strong'); h.className='upload-heading'; h.textContent=title;
+  $('#lines').append(h); texts.forEach(text=>chip(text,fields))}
 $('#scan').onchange=async e=>{const file=e.target.files[0]; if(!file)return;
   $('#lines').replaceChildren(); say('Sprawdzam kod kreskowy…');
   let code;
-  try{code=await barcode(file); if(code){chip(code); if(!f.sku.value)f.sku.value=code}}
+  try{code=await barcode(file)}
   catch(error){console.warn('Nie udało się odczytać kodu kreskowego; przechodzę do OCR.',error)}
+  let found={skus:[],names:[],lines:[]}, failed=false;
   try{
     say('Ładuję moduł OCR…');
     await load('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    let pass=0;
     const worker=await Tesseract.createWorker(['eng','pol'],1,{logger:({status,progress})=>{
       const percent=Number.isFinite(progress)?` ${Math.round(progress*100)}%`:'';
-      say(`${status==='recognizing text'?'Rozpoznaję tekst…':
-        status==='loading language traineddata'?'Pobieram dane językowe OCR…':'Przygotowuję OCR…'}${percent}`);
+      if(status==='recognizing text'){if(progress===0)pass++; say(`Czytam etykietę (odczyt ${pass||1})…${percent}`)}
+      else say(`${status==='loading language traineddata'?'Pobieram dane językowe OCR…':'Przygotowuję OCR…'}${percent}`);
     }});
-    let lines=[];
     try{
-      await worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
-      const {data}=await worker.recognize(await prepareOcrImage(file));
-      lines=data.lines.filter(isReadableOcrLine).map(line=>line.text.trim());
+      const image=await createImageBitmap(file);
+      const make=(width,height)=>Object.assign(document.createElement('canvas'),{width,height});
+      try{found=parseLabel(await scanLabel(image,worker,make))}finally{image.close()}
     }finally{await worker.terminate()}
-    if(!lines.length){
-      say(code?'Kod kreskowy odczytany, ale tekst z etykiety jest nieczytelny.':
-        'Nie udało się odczytać tekstu. Zrób wyraźniejsze zdjęcie etykiety z bliska.');
-      return;
-    }
-    lines.forEach(chip);
-    say('Rozpoznano tekst. Wybierz, co przypisać do nazwy lub SKU.');
-  }catch(error){
-    console.error('Rozpoznawanie OCR nie powiodło się.',error);
-    say('OCR nie jest dostępny. Sprawdź połączenie z internetem i spróbuj ponownie.');
-  }};
+  }catch(error){failed=true; console.error('Rozpoznawanie OCR nie powiodło się.',error)}
+  /* Numer z opisanego pola etykiety (MAT, Art.Nr…) ma pierwszeństwo przed kodem kreskowym;
+     kod wygrywa, gdy zawiera niepełny odczyt OCR albo etykieta nie ma opisanego numeru. */
+  let skus=found.skus;
+  if(code)skus=!found.labeled||(skus[0]&&code.includes(skus[0]))?[...new Set([code,...skus])]:[...new Set([...skus,code])];
+  const filled=[];
+  for(const [field,value,label] of [['sku',skus[0],'SKU'],['name',found.names[0],'nazwę']])
+    if(value&&!f[field].value){f[field].value=value; filled.push(label)}
+  group('SKU / indeks',skus,[['SKU','sku']]);
+  group('Nazwa',found.names,[['Nazwa','name'],['+','append']]);
+  if(found.lines.length){const d=document.createElement('details'), t=document.createElement('summary');
+    t.textContent='Wszystkie odczytane linie'; d.append(t); $('#lines').append(d);
+    found.lines.forEach(text=>{chip(text); d.append($('#lines').lastChild)})}
+  e.target.value='';
+  say(filled.length?`Uzupełniono ${filled.join(' i ')} – sprawdź z etykietą.`:
+    skus.length||found.names.length?'Wybierz propozycję poniżej.':
+    failed?'OCR nie jest dostępny. Sprawdź połączenie z internetem i spróbuj ponownie.':
+    'Nie udało się odczytać tekstu. Zrób wyraźniejsze zdjęcie etykiety z bliska.')};
 
 async function show(){const items=await all();
   $('#queue').replaceChildren(...items.map(it=>{const d=document.createElement('div'), b=document.createElement('button');
