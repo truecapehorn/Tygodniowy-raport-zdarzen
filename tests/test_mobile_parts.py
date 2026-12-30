@@ -39,6 +39,14 @@ class MobilePartsTests(unittest.TestCase):
         self.assertIn('id="photo" type="file" accept="image/*"', page)
         self.assertIn('id="photo-camera" type="file" accept="image/*" capture="environment"', page)
 
+    def test_mobile_parts_page_has_clear_photo_actions_and_export_heading(self):
+        page = self.client.get("/mobile/parts").get_data(as_text=True)
+        self.assertIn('class="back-button" href="/parts"', page)
+        self.assertIn('<strong>Skanuj naklejkę lub kod</strong>', page)
+        self.assertIn("Zrób zdjęcie etykiety albo wybierz obraz z urządzenia.", page)
+        self.assertLess(page.index('id="photo-camera"'), page.index('id="photo"'))
+        self.assertIn('<h2 id="export-heading">Eksport</h2>', page)
+
     def test_category_input_offers_standard_category_suggestions(self):
         page = self.client.get("/mobile/parts").get_data(as_text=True)
         self.assertIn('name="category" list="part-categories"', page)

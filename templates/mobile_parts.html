@@ -1,33 +1,256 @@
-<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Części zamienne</title><meta name="theme-color" content="#14232b">
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Części zamienne</title>
+<meta name="theme-color" content="#14232b">
 <link rel="manifest" href="/mobile/manifest.webmanifest" crossorigin="use-credentials">
 <style>
-:root{color-scheme:light dark}*{box-sizing:border-box}body{font:17px system-ui;margin:0 auto;padding:12px;max-width:560px}
-label{display:block;margin-top:10px}input,select,textarea,button{width:100%;font:inherit;padding:12px;border-radius:8px;border:1px solid #8888}
-button{margin-top:10px;background:#f2b705;color:#14232b;font-weight:700}img{max-width:160px}
-.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}.row span{flex:3;overflow-wrap:anywhere}
-</style></head><body>
-<h1>Nowa część</h1><a href="/parts">Wróć do CMMS</a><p id="msg" role="status"></p>
+:root {
+  color-scheme: light dark;
+  --page: #f3f6f8;
+  --surface: #fff;
+  --text: #18252d;
+  --muted: #62727d;
+  --border: #d7e0e5;
+  --accent: #f2b705;
+  --accent-text: #14232b;
+  --focus: #1672c4;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+h1 { margin: 10px 0 16px; font-size: clamp(1.8rem, 7vw, 2.25rem); line-height: 1.15 }
+h2 { margin: 0 0 14px; font-size: 1.5rem }
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: 0 2px 8px #14232b0d;
+}
+.back-button:focus-visible, button:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible, .upload-card:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--focus) 42%, transparent);
+  outline-offset: 2px;
+}
+#msg { min-height: 24px; margin: 12px 2px; color: var(--muted) }
+form, #queue, .export-section {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #14232b0a;
+}
+label { display: block; margin-top: 15px; font-weight: 600 }
+input, select, textarea, button {
+  width: 100%;
+  font: inherit;
+  border-radius: 11px;
+}
+input:not([type="file"]), select, textarea {
+  display: block;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+textarea { min-height: 96px; resize: vertical }
+.row { display: flex; gap: 10px; align-items: center }
+.row > * { flex: 1; min-width: 0 }
+.row span { flex: 3; overflow-wrap: anywhere }
+.row label { margin-top: 14px }
+#lines:empty { display: none }
+#lines .row { margin-top: 10px }
+#lines button, #queue button { width: auto; padding: 8px 12px }
+.upload-heading { margin-top: 20px; font-size: 1rem }
+.upload-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 96px;
+  margin-top: 8px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--page);
+  cursor: pointer;
+  transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.upload-card:hover { border-color: var(--focus); box-shadow: 0 6px 18px #14232b12 }
+.upload-card:active { transform: scale(.99) }
+.upload-icon {
+  display: grid;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 14px;
+  background: #1672c41a;
+  color: var(--focus);
+}
+.upload-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+.upload-copy { display: grid; flex: 1; gap: 2px; min-width: 0 }
+.upload-copy strong { font-size: 1rem }
+.upload-copy small { color: var(--muted); font-weight: 400; line-height: 1.35 }
+.upload-cta {
+  flex: 0 0 auto;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: .88rem;
+  font-weight: 650;
+}
+.upload-card--scan { border-color: #1672c44d; background: color-mix(in srgb, var(--focus) 5%, var(--surface)) }
+.upload-card--scan .upload-cta, .photo-option--camera .upload-cta {
+  border-color: transparent;
+  background: var(--focus);
+  color: #fff;
+}
+.photo-options { display: grid; gap: 10px; margin-top: 8px }
+.photo-option { margin: 0 }
+.photo-option--camera { border-color: #f2b70580; background: color-mix(in srgb, var(--accent) 8%, var(--surface)) }
+.photo-option--camera .upload-icon { background: color-mix(in srgb, var(--accent) 25%, transparent); color: #946e00 }
+.file-control {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.preview-wrap { margin-top: 14px }
+#preview {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--page);
+}
+button {
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 11px 15px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 750;
+  cursor: pointer;
+  transition: filter .15s ease, transform .15s ease;
+}
+button:hover { filter: brightness(.96) }
+button:active { transform: scale(.99) }
+button:disabled { cursor: not-allowed; opacity: .6 }
+#nophoto { background: var(--page); border: 1px solid var(--border) }
+.export-section { margin-top: 22px }
+.export-section h2 { text-align: center }
+#queue:empty { display: none }
+#queue { margin-bottom: 12px }
+#queue .row { padding: 8px 0; border-bottom: 1px solid var(--border) }
+#queue .row:last-child { border-bottom: 0 }
+#send, #xlsx { margin-top: 10px }
+@media (max-width: 420px) {
+  body { padding: 16px 12px 28px }
+  form, #queue, .export-section { padding: 14px }
+  .upload-card { gap: 10px; padding: 13px }
+  .upload-icon { flex-basis: 42px; width: 42px; height: 42px }
+  .upload-cta { padding: 7px 8px; font-size: .8rem }
+  .row { gap: 7px }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111a20;
+    --surface: #1b272f;
+    --text: #f2f6f8;
+    --muted: #b0bec6;
+    --border: #3a4a54;
+    --focus: #69b4ff;
+  }
+  .photo-option--camera .upload-icon { color: #ffd44f }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Nowa część</h1>
+<a class="back-button" href="/parts">← Wróć do CMMS</a>
+<p id="msg" role="status"></p>
 <form id="f">
-<label>Szukaj maszyny<input id="q" type="search" placeholder="nazwa, model, numer"></label>
-<label>Maszyna *<select name="machine_id" required></select></label>
-<label>Skanuj naklejkę lub kod<input id="scan" type="file" accept="image/*" capture="environment"></label>
-<div id="lines"></div>
-<label>Nazwa części *<input name="name" required></label>
-<label>SKU / indeks<input name="sku"></label>
-<div class="row"><label>Ilość *<input name="quantity" inputmode="decimal" required></label>
-<label>Minimum *<input name="min_quantity" inputmode="decimal" required></label>
-<label>Jedn.<input name="unit" value="szt."></label></div>
-<label>Kategoria<input name="category" list="part-categories"></label>
-<datalist id="part-categories"><option value="elektryka"><option value="mechanika"><option value="pneumatyka"><option value="hydraulika"><option value="eksploatacyjne"></datalist>
-<label>Lokalizacja<input name="location"></label>
-<label>Koszt netto [PLN]<input name="unit_cost" inputmode="decimal"></label>
-<label>Uwagi<textarea name="notes"></textarea></label>
-<label>Zdjęcie części z galerii<input id="photo" type="file" accept="image/*"></label>
-<label>Zrób zdjęcie aparatem<input id="photo-camera" type="file" accept="image/*" capture="environment"></label>
-<img id="preview" hidden alt="Podgląd"><button type="button" id="nophoto" hidden>Usuń zdjęcie</button>
-<button {% if not can_add %}disabled{% endif %}>Zapisz i dodaj kolejną</button>
+  <label>Szukaj maszyny<input id="q" type="search" placeholder="nazwa, model, numer"></label>
+  <label>Maszyna *<select name="machine_id" required></select></label>
+  <label class="upload-card upload-card--scan">
+    <span class="upload-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M4 12h16M8 9v6m4-6v6m4-6v6"/></svg>
+    </span>
+    <span class="upload-copy"><strong>Skanuj naklejkę lub kod</strong><small>Zrób zdjęcie etykiety albo wybierz obraz z urządzenia. Odczytane dane możesz sprawdzić przed zapisaniem.</small></span>
+    <span class="upload-cta">Otwórz skaner</span>
+    <input id="scan" type="file" accept="image/*" capture="environment" class="file-control">
+  </label>
+  <div id="lines"></div>
+  <label>Nazwa części *<input name="name" required></label>
+  <label>SKU / indeks<input name="sku"></label>
+  <div class="row">
+    <label>Ilość *<input name="quantity" inputmode="decimal" required></label>
+    <label>Minimum *<input name="min_quantity" inputmode="decimal" required></label>
+    <label>Jedn.<input name="unit" value="szt."></label>
+  </div>
+  <label>Kategoria<input name="category" list="part-categories"></label>
+  <datalist id="part-categories"><option value="elektryka"><option value="mechanika"><option value="pneumatyka"><option value="hydraulika"><option value="eksploatacyjne"></datalist>
+  <label>Lokalizacja<input name="location"></label>
+  <label>Koszt netto [PLN]<input name="unit_cost" inputmode="decimal"></label>
+  <label>Uwagi<textarea name="notes"></textarea></label>
+  <div class="upload-heading">Zdjęcie części</div>
+  <div class="photo-options">
+    <label class="upload-card photo-option photo-option--camera">
+      <span class="upload-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </span>
+      <span class="upload-copy"><strong>Zrób zdjęcie aparatem</strong><small>Uruchom aparat telefonu i sfotografuj część.</small></span>
+      <span class="upload-cta">Otwórz aparat</span>
+      <input id="photo-camera" type="file" accept="image/*" capture="environment" class="file-control">
+    </label>
+    <label class="upload-card photo-option">
+      <span class="upload-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m20 15-5-5L5 19"/></svg>
+      </span>
+      <span class="upload-copy"><strong>Wybierz z galerii</strong><small>Dodaj zdjęcie zapisane na urządzeniu.</small></span>
+      <span class="upload-cta">Wybierz zdjęcie</span>
+      <input id="photo" type="file" accept="image/*" class="file-control">
+    </label>
+  </div>
+  <div class="preview-wrap"><img id="preview" hidden alt="Podgląd zdjęcia części"></div>
+  <button type="button" id="nophoto" hidden>Usuń zdjęcie</button>
+  <button {% if not can_add %}disabled{% endif %}>Zapisz i dodaj kolejną</button>
 </form>
-<h2>Do wysłania</h2><div id="queue"></div>
-<button id="send">Wyślij do CMMS</button><button id="xlsx">Pobierz Excel</button>
-<script src="/static/pwa/app.js"></script></body></html>
+<section class="export-section" aria-labelledby="export-heading">
+  <h2 id="export-heading">Eksport</h2>
+  <div id="queue"></div>
+  <button id="send">Wyślij do CMMS</button>
+  <button id="xlsx">Pobierz Excel</button>
+</section>
+</main>
+<script src="/static/pwa/app.js"></script>
+</body>
+</html>
